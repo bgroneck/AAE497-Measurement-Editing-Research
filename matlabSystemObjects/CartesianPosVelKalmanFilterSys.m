@@ -20,7 +20,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
         % Standard deviations for position, velocity, and acceleration.
         MeasNoiseSD = [100, 100, 100, 25, 25, 25, ...
-            1e-2, 1e-2, 1e-2]
+            1e-1, 1e-1, 1e-1]
         ProcNoiseSD = [1000, 1000, 1000, 250, 250, 250, ...
             3e-4, 3e-4, 3e-4]
 
