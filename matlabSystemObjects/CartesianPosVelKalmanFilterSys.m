@@ -11,7 +11,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
     properties
         % Enable or disable the measurement-correction portion of the step.
-        MeasUpdateBool = true
+        
     end
 
     properties (Nontunable)
@@ -22,31 +22,29 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         MeasNoiseSD = [100, 100, 100, 25, 25, 25, ...
             1e-2, 1e-2, 1e-2]
         ProcNoiseSD = [1000, 1000, 1000, 250, 250, 250, ...
-            1e-1, 1e-1, 1e-1]
+            3e-4, 3e-4, 3e-4]
 
         % Initial filter values. Empty covariance properties are derived
         % from the corresponding standard-deviation vectors during setup.
-        InitialState = zeros(9, 1)
-        InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
-            1e-2, 1e-2, 1e-2])^2]
-        InitialInnovation = zeros(9, 1)
-        InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
-            1e-1, 1e-1, 1e-1])^2]
+        InitialState = ones(9,1)
+        % InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
+        %     1e-2, 1e-2, 1e-2])^2]
+        InitialInnovation = ones(9, 1)
+        % InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
+        %     3e-4, 3e-4, 3e-4])^2]
 
         % Optional covariance overrides. When empty, Q and R are formed as
         % diag(ProcNoiseSD.^2) and diag(MeasNoiseSD.^2), respectively.
-        ProcessNoiseCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
-            1e-1, 1e-1, 1e-1])^2]
-        MeasurementNoiseCovar = [diag([100, 100, 100, 25, 25, 25, ...
-            1e-2, 1e-2, 1e-2])^2]
+
 
         % Optional model overrides. Empty values select the built-in
         % constant-acceleration process model and identity measurement model.
-        ProcModel = eye(9) + diag(repmat(1,6,1),3)
+        % ProcModel = eye(9) + diag(ones(6,1),3) %diag(repmat(val, row, col), offset)
         MeasModel = eye(9)
     end
 
     properties (DiscreteState)
+        MeasUpdateBool
         State
         StateCovar
         Innovation
@@ -55,27 +53,61 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         PostFitResidual
     end
 
-    % properties (Access = private)
-    % 
-    % end
+    properties (Access = private)
+        ProcModel = zeros(9,9)
+        ProcessNoiseCovar = zeros(9,9)
+        MeasurementNoiseCovar = zeros(9,9)
+        
+        InitialCovar = zeros(9,9)
+        InitialInnovationCovar = zeros(9,9)
 
-    methods
-        function obj = CartesianPosVelKalmanFilterSys(varargin)
-            % Support construction with property name-value pairs.
-            setProperties(obj, nargin, varargin{:});
-        end
+        % ProcModel = eye(9) + diag(repmat(1,6,1),3) %diag(repmat(val, row, col), offset)
+        % ProcessNoiseCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
+        %     1e-1, 1e-1, 1e-1])^2]
+        % MeasurementNoiseCovar = [diag([100, 100, 100, 25, 25, 25, ...
+        %     1e-2, 1e-2, 1e-2])^2]
     end
+
+    % methods
+    %     function obj = CartesianPosVelKalmanFilterSys(varargin)
+    %         % Support construction with property name-value pairs.
+    %         setProperties(obj, nargin, varargin{:});obj.ProcModel
+    %     end
+    % end
 
     methods (Access = protected)
         function setupImpl(obj, ~)
-            % Resolve model and covariance defaults once before filtering.
+            
+            dt = obj.TimeStep;
+            I3 = eye(3);
+            Z3 = zeros(3);
+        
+            obj.ProcModel = [ ...
+                I3, dt*I3, 0.5*dt^2*I3;
+                Z3, I3,    dt*I3;
+                Z3, Z3,    I3];
+        
+            obj.ProcessNoiseCovar = diag(obj.ProcNoiseSD.^2);
+            obj.MeasurementNoiseCovar = diag(obj.MeasNoiseSD.^2);
+
+            obj.InitialInnovationCovar = diag(obj.ProcNoiseSD.^2);
+            obj.InitialCovar = diag(obj.MeasNoiseSD.^2);
+            % % Resolve model and covariance defaults once before filtering.
+            % obj.State(:) = obj.InitialState(:);
+            % obj.StateCovar(:,:) = obj.InitialCovar;
+            % obj.Innovation = obj.InitialInnovation(:);
+            % obj.InnovationCovar(:,:) = obj.InitialInnovationCovar;
+            % obj.Gain(:,:) = eye(9,9);
+            % obj.PostFitResidual(:) = zeros(9,1);
         end
 
-        function y = stepImpl(obj, observation)
+        function y = stepImpl(obj, observation, observeBool)
             % Predict the state and covariance.
             predictedState = obj.ProcModel * obj.State;
             predictedCovar = obj.ProcModel * obj.StateCovar * ...
-                obj.ProcModel' + obj.StateCovar;
+                obj.ProcModel' + obj.ProcessNoiseCovar;
+            
+            obj.MeasUpdateBool = observeBool;
 
             if obj.MeasUpdateBool
                 measurement = observation(:);
@@ -88,7 +120,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                 obj.InnovationCovar = obj.MeasModel * ...
                     predictedCovar * obj.MeasModel' + ...
                     obj.MeasurementNoiseCovar;
-                obj.Gain = (predictedCovar * obj.MeasModel') + ...
+                obj.Gain = (predictedCovar * obj.MeasModel') / ...
                     obj.InnovationCovar;
 
                 % Correct the state and use the Joseph covariance update to
@@ -119,60 +151,61 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
         function resetImpl(obj)
             % Restore every discrete state to its configured initial value.
-            obj.State = obj.InitialState(:);
+            obj.State = obj.InitialState;
             obj.StateCovar = obj.InitialCovar;
-            obj.Innovation = obj.InitialInnovation(:);
+            obj.Innovation = obj.InitialInnovation;
             obj.InnovationCovar = obj.InitialInnovationCovar;
-            obj.Gain = zeros(9);
-            obj.PostFitResidual = zeros(9, 1);
+            obj.Gain = zeros(9,9);
+            obj.PostFitResidual = zeros(9,1);
+            obj.MeasUpdateBool = true;
         end
-
-        function validatePropertiesImpl(obj)
-            % Validate scalar and vector configuration properties.
-            obj.validateMeasurementUpdateFlag();
-            validateattributes(obj.TimeStep, {'double'}, ...
-                {'real', 'finite', 'scalar', 'positive'}, ...
-                mfilename, 'TimeStep');
-            validateattributes(obj.MeasNoiseSD, {'double'}, ...
-                {'real', 'finite', 'vector', 'numel', 9, 'nonnegative'}, ...
-                mfilename, 'MeasNoiseSD');
-            validateattributes(obj.ProcNoiseSD, {'double'}, ...
-                {'real', 'finite', 'vector', 'numel', 9, 'nonnegative'}, ...
-                mfilename, 'ProcNoiseSD');
-            validateattributes(obj.InitialState, {'double'}, ...
-                {'real', 'finite', 'vector', 'numel', 9}, ...
-                mfilename, 'InitialState');
-            validateattributes(obj.InitialInnovation, {'double'}, ...
-                {'real', 'finite', 'vector', 'numel', 9}, ...
-                mfilename, 'InitialInnovation');
-
-            obj.validateOptionalMatrix(obj.InitialCovar, ...
-                'InitialCovar', true);
-            obj.validateOptionalMatrix(obj.InitialInnovationCovar, ...
-                'InitialInnovationCovar', true);
-            obj.validateOptionalMatrix(obj.ProcessNoiseCovar, ...
-                'ProcessNoiseCovar', true);
-            obj.validateOptionalMatrix(obj.MeasurementNoiseCovar, ...
-                'MeasurementNoiseCovar', true);
-            obj.validateOptionalMatrix(obj.ProcModel, ...
-                'ProcModel', false);
-            obj.validateOptionalMatrix(obj.MeasModel, ...
-                'MeasModel', false);
-        end
-
-        function validateInputsImpl(~, observation)
-            % The algorithm accepts one real, finite nine-element vector.
-            validateattributes(observation, {'double'}, ...
-                {'real', 'finite', 'vector', 'numel', 9}, ...
-                mfilename, 'observation');
-        end
-
-        function processTunedPropertiesImpl(obj)
-            obj.validateMeasurementUpdateFlag();
-        end
+        
+        % function validatePropertiesImpl(obj)
+        %     % Validate scalar and vector configuration properties.
+        %     obj.validateMeasurementUpdateFlag();
+        %     validateattributes(obj.TimeStep, {'double'}, ...
+        %         {'real', 'finite', 'scalar', 'positive'}, ...
+        %         mfilename, 'TimeStep');
+        %     validateattributes(obj.MeasNoiseSD, {'double'}, ...
+        %         {'real', 'finite', 'vector', 'numel', 9, 'nonnegative'}, ...
+        %         mfilename, 'MeasNoiseSD');
+        %     validateattributes(obj.ProcNoiseSD, {'double'}, ...
+        %         {'real', 'finite', 'vector', 'numel', 9, 'nonnegative'}, ...
+        %         mfilename, 'ProcNoiseSD');
+        %     validateattributes(obj.InitialState, {'double'}, ...
+        %         {'real', 'finite', 'vector', 'numel', 9}, ...
+        %         mfilename, 'InitialState');
+        %     validateattributes(obj.InitialInnovation, {'double'}, ...
+        %         {'real', 'finite', 'vector', 'numel', 9}, ...
+        %         mfilename, 'InitialInnovation');
+        % 
+        %     obj.validateOptionalMatrix(obj.InitialCovar, ...
+        %         'InitialCovar', true);
+        %     obj.validateOptionalMatrix(obj.InitialInnovationCovar, ...
+        %         'InitialInnovationCovar', true);
+        %     obj.validateOptionalMatrix(obj.ProcessNoiseCovar, ...
+        %         'ProcessNoiseCovar', true);
+        %     obj.validateOptionalMatrix(obj.MeasurementNoiseCovar, ...
+        %         'MeasurementNoiseCovar', true);
+        %     obj.validateOptionalMatrix(obj.ProcModel, ...
+        %         'ProcModel', false);
+        %     obj.validateOptionalMatrix(obj.MeasModel, ...
+        %         'MeasModel', false);
+        % end
+        % 
+        % function validateInputsImpl(~, observation)
+        %     % The algorithm accepts one real, finite nine-element vector.
+        %     validateattributes(observation, {'double'}, ...
+        %         {'real', 'finite', 'vector', 'numel', 9}, ...
+        %         mfilename, 'observation');
+        % end
+        % 
+        % function processTunedPropertiesImpl(obj)
+        %     obj.validateMeasurementUpdateFlag();
+        % end
 
         function n = getNumInputsImpl(~)
-            n = 1;
+            n = 2;
         end
 
         function n = getNumOutputsImpl(~)
@@ -203,8 +236,9 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
             icon = "Cartesian 9-State Kalman Filter";
         end
 
-        function name = getInputNamesImpl(~)
-            name = 'measurement';
+        function [name1, name2] = getInputNamesImpl(~)
+            name1 = 'measurement';
+            name2 = 'observation update (Bool)';
         end
 
         function name = getOutputNamesImpl(~)
@@ -236,6 +270,10 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                 case 'PostFitResidual'
                     sz = [9 1];     
                     dt = 'double';    
+                    cp = false;
+                case 'MeasUpdateBool'
+                    sz = [1 1];     
+                    dt = 'boolean';    
                     cp = false;
             end
         end

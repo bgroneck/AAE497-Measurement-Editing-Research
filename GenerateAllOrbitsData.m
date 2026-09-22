@@ -22,7 +22,7 @@
 propagationDuration = hours(24);
 sampleTime = seconds(60);
 outputCoordinateFrame = "inertial";
-xmlFileName = "allOrbits.xml";
+xmlFileName = "leoOrbits.xml";
 
 %% Resolve project paths
 
