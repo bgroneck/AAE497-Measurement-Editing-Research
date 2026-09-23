@@ -1,5 +1,5 @@
-classdef CartesianPosVelKalmanFilterSys < matlab.System
-    %CartesianPosVelKalmanFilterSys Linear Cartesian Kalman filter.
+classdef CartesianPosVelParameterFlowFilterSys < matlab.System
+    % Linear Cartesian Discrete Parameter Flow filter.
     %
     % The nine-element state and measurement vectors are ordered as
     %
@@ -7,16 +7,15 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
     %
     % The filter uses a constant-acceleration state-transition model. A
     % measurement update is performed on every call unless MeasUpdateBool
-    % is set to false.
-
-    properties
-        % Enable or disable the measurement-correction portion of the step.
-        
-    end
+    % is set to false
+    % 
+    % Discrete Parameter Flow (DPF) equations are pulled from "Adaptive 
+    % Bayesian Ingerence for Space Object Traching" Sec. III
 
     properties (Nontunable)
         % Sample interval used by the state-transition model.
         TimeStep = 1
+        PseudoTimeSteps = 10
 
         % Standard deviations for position, velocity, and acceleration.
         MeasNoiseSD = [100, 100, 100, 25, 25, 25, ...
@@ -102,7 +101,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         end
 
         function y = stepImpl(obj, observation, observeBool)
-            % Predict the state and covariance.
+            % Step 1: Predict the state and covariance.
             predictedState = obj.ProcModel * obj.State;
             predictedCovar = obj.ProcModel * obj.StateCovar * ...
                 obj.ProcModel' + obj.ProcessNoiseCovar;
@@ -111,30 +110,44 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
             if obj.MeasUpdateBool
                 measurement = observation(:);
+                obj.Innovation = measurement - obj.State;
+                % Step 2: Initialize update for PseudoTime=0
+                pseudoTime = 0;
 
-                % Compute the innovation and optimal Kalman gain. Matrix
-                % right-division avoids explicitly inverting the innovation
-                % covariance.
-                obj.Innovation = measurement - ...
-                    obj.MeasModel * predictedState;
-                obj.InnovationCovar = obj.MeasModel * ...
-                    predictedCovar * obj.MeasModel' + ...
-                    obj.MeasurementNoiseCovar;
-                obj.Gain = (predictedCovar * obj.MeasModel') / ...
-                    obj.InnovationCovar;
+                % Step 2.1: Calculate Mean, Covariance, Meas Noise
+                pseudoTimeDelta = 1/obj.PseudoTimeSteps;
+                obj.State = predictedState;
+                obj.StateCovar = predictedCovar;
+                pseudoMeasCovar = obj.MeasurementNoiseCovar / pseudoTimeDelta;
+                
+                % Step 3: Pseudotime Recursion
+                for i=1:(obj.PseudoTimeSteps-1)
+                    pseudoTime = pseudoTime + pseudoTimeDelta;
+                
+                    % Step 3.1: Calculate Innovation Covar
+                    pseudoInnovationCovar = obj.StateCovar + pseudoMeasCovar;
+    
+                    % Step 3.2: Calculate Gain
+                    pseudoGain = obj.StateCovar/pseudoInnovationCovar;
+        
+                    % Step 3.3: Calculate Innovation
+                    obj.Innovation = measurement - obj.State;
+    
+                    % Step 3.4: Calculate Posteriori State
+                    obj.State = obj.State + pseudoGain * obj.Innovation;
+    
+                    % Step 3.5: Calculate Posteriori Covariance
+                    obj.StateCovar = obj.StateCovar - pseudoGain * ...
+                        obj.StateCovar * pseudoGain' - pseudoGain * ...
+                        pseudoMeasCovar * pseudoGain';
+    
+                    obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
 
-                % Correct the state and use the Joseph covariance update to
-                % preserve symmetry and positive semidefiniteness.
-                obj.State = predictedState + obj.Gain * obj.Innovation;
-                correction = eye(9) - ...
-                    obj.Gain * obj.MeasModel;
-                obj.StateCovar = correction * predictedCovar * ...
-                    correction' + obj.Gain * ...
-                    obj.MeasurementNoiseCovar * obj.Gain';
-                obj.StateCovar = 0.5 * ...
-                    (obj.StateCovar + obj.StateCovar');
+                end
+                % Step 4: Finish Measurement Update
                 obj.PostFitResidual = measurement - ...
                     obj.MeasModel * obj.State;
+
             else
                 obj.State = predictedState;
                 obj.StateCovar = 0.5 * ...
@@ -233,7 +246,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         end
 
         function icon = getIconImpl(~)
-            icon = "Cartesian 9-State Kalman Filter";
+            icon = "Cartesian 9-State Parameter Flow Filter";
         end
 
         function [name1, name2] = getInputNamesImpl(~)

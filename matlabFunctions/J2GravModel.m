@@ -30,9 +30,9 @@ function output = applyJ2Model(position, ~, ~)
     y = position(2);
     z = position(3);
     
-    J2 = 1.08263E-3;
+    J2 = 1.08262668E-3;
     mu = 3.986004418E14;
-    earthRadius = 6371E3;
+    earthRadius = 6378.137E3;
     rSquared = x^2 + y^2 + z^2;
     rMagnitude = sqrt(rSquared);
     zRatio = z^2 / rSquared;
