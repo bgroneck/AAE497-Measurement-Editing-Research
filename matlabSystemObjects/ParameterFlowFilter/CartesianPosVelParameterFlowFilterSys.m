@@ -121,15 +121,8 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 return
             end
 
-            % Step 1: Refresh acceleration at the beginning of the interval,
-            % apply the existing transition, then make the acceleration
-            % component consistent with the propagated position.
-            propagationState = obj.State;
-            propagationState(7:9) = ...
-                J2GravModel(propagationState(1:3));
-            predictedState = obj.ProcModel * propagationState;
-            predictedState(7:9) = ...
-                J2GravModel(predictedState(1:3));
+            % Predict the state and covariance.
+            predictedState = obj.ProcModel * obj.State;
             predictedCovar = obj.ProcModel * obj.StateCovar * ...
                 obj.ProcModel' + obj.ProcessNoiseCovar;
 
