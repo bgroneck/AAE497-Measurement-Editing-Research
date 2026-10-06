@@ -11,7 +11,7 @@ function results = loadFilterSimulationCSVs( ...
 %       time            N-by-1 time vector, seconds
 %       position        N-by-3 position matrix, meters
 %       velocity        N-by-3 velocity matrix, meters/second
-%       acceleration    N-by-3 acceleration matrix, meters/second^2
+%       acceleration    N-by-3 acceleration matrix when saved, otherwise []
 %
 %   When REMOVEFIRSTDATAPOINT is true, the first row is removed from the
 %   filtered results. The truth and noisy data retain their valid initial
@@ -33,8 +33,8 @@ function results = loadFilterSimulationCSVs( ...
 
     groups = ["truth", "noisy", "filtered"];
     requiredVariables = ["Time_s", "X_m", "Y_m", "Z_m", ...
-        "VX_mps", "VY_mps", "VZ_mps", ...
-        "AX_mps2", "AY_mps2", "AZ_mps2"];
+        "VX_mps", "VY_mps", "VZ_mps"];
+    accelerationVariables = ["AX_mps2", "AY_mps2", "AZ_mps2"];
 
     results = struct;
     for group = groups
@@ -54,6 +54,13 @@ function results = loadFilterSimulationCSVs( ...
                 file, strjoin(missing, ', '));
         end
 
+        accelerationPresent = ismember(accelerationVariables, actualVariables);
+        if any(accelerationPresent) && ~all(accelerationPresent)
+            error('loadFilterSimulationCSVs:IncompleteAcceleration', ...
+                'File %s must contain all three acceleration columns or none.', ...
+                file);
+        end
+
         if removeFirstDataPoint && group == "filtered"
             if height(imported) < 2
                 error('loadFilterSimulationCSVs:InsufficientRows', ...
@@ -68,8 +75,11 @@ function results = loadFilterSimulationCSVs( ...
         entry.time = imported{:, "Time_s"};
         entry.position = imported{:, ["X_m", "Y_m", "Z_m"]};
         entry.velocity = imported{:, ["VX_mps", "VY_mps", "VZ_mps"]};
-        entry.acceleration = imported{:, ...
-            ["AX_mps2", "AY_mps2", "AZ_mps2"]};
+        if all(accelerationPresent)
+            entry.acceleration = imported{:, accelerationVariables};
+        else
+            entry.acceleration = [];
+        end
         entry.file = file;
         results.(group) = entry;
     end

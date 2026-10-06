@@ -53,9 +53,9 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     compareSourceData(kalman, parameterFlow);
     reference = parameterFlow.truth;
 
-    stateNames = ["Position", "Velocity", "Acceleration"];
-    stateFields = ["position", "velocity", "acceleration"];
-    units = ["m", "m/s", "m/s^2"];
+    stateNames = ["Position", "Velocity"];
+    stateFields = ["position", "velocity"];
+    units = ["m", "m/s"];
     axisNames = ["X", "Y", "Z"];
 
     dense = struct;
@@ -72,7 +72,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             'The saved CSV files have no common comparison interval.');
     end
 
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         truthValues = reference.(field);
         sampledTruthValues = truthValues(sampleMask,:);
@@ -110,9 +110,9 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     kalmanHours = kalman.filtered.time / 3600;
     parameterFlowHours = parameterFlow.filtered.time / 3600;
 
-    % Figures 1-3: every state component, before noise, after noise, and
+    % Each state component before noise, after noise, and
     % after each filter.
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         fig = newFigure(stateNames(stateIndex) + " states", figureVisible);
         layout = tiledlayout(fig, 3, 1, 'TileSpacing', 'compact', ...
@@ -144,8 +144,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             lower(stateNames(stateIndex)) + "_states", saveFigures); %#ok<AGROW>
     end
 
-    % Figures 4-6: signed component errors before and after filtering.
-    for stateIndex = 1:3
+    % Signed component errors before and after filtering.
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         fig = newFigure(stateNames(stateIndex) + " component errors", ...
             figureVisible);
@@ -179,12 +179,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             saveFigures); %#ok<AGROW>
     end
 
-    % Figure 7: Euclidean error magnitude for position, velocity, and
-    % acceleration.
+    % Euclidean error magnitude for position and velocity.
     fig = newFigure("Error magnitudes", figureVisible);
-    layout = tiledlayout(fig, 3, 1, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 1, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         ax = nexttile(layout);
         semilogy(ax, sampleHours, rowNorm(sampled.(field).noisyError), '.', ...
@@ -203,7 +202,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
                 'Location', 'best');
         end
     end
-    xlabel(nexttile(layout, 3), 'Elapsed time (hours)');
+    xlabel(nexttile(layout, numel(stateFields)), 'Elapsed time (hours)');
     title(layout, 'Error-vector magnitudes');
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "error_magnitudes", saveFigures);
@@ -219,7 +218,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     commonTime = parameterFlow.filtered.time(commonMask);
     commonHours = commonTime / 3600;
     identity = struct;
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         identity.(field).kalman = interpolateSignal( ...
             kalman.filtered.time, kalman.filtered.(field), commonTime);
@@ -229,8 +228,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             identity.(field).parameterFlow - identity.(field).kalman;
     end
 
-    % Figures 8-10: direct Parameter Flow minus Kalman comparisons.
-    for stateIndex = 1:3
+    % Direct Parameter Flow minus Kalman comparisons.
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         difference = identity.(field).difference;
         fig = newFigure(stateNames(stateIndex) + ...
@@ -269,12 +268,12 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             'filter_identity_summary.csv'));
     end
 
-    % Figure 11: component and vector RMSE bars.
+    % Component and vector RMSE bars.
     fig = newFigure("RMSE comparison", figureVisible);
-    layout = tiledlayout(fig, 1, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, 1, numel(stateFields), 'TileSpacing', 'compact', ...
         'Padding', 'compact');
     methods = ["Noisy", "Kalman", "Parameter Flow"];
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         ax = nexttile(layout);
         subset = metrics(metrics.State == stateNames(stateIndex), :);
         values = [subset.RMSE_X, subset.RMSE_Y, subset.RMSE_Z, ...
@@ -293,11 +292,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "rmse_comparison", saveFigures);
 
-    % Figure 12: distributions of vector-error magnitude.
+    % Distributions of vector-error magnitude.
     fig = newFigure("Error distributions", figureVisible);
-    layout = tiledlayout(fig, 1, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, 1, numel(stateFields), 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         ax = nexttile(layout);
         histogram(ax, rowNorm(sampled.(field).noisyError), 50, ...
@@ -380,11 +379,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "position_error_3d", saveFigures);
 
-    % Figure 15: filtering improvement relative to the noisy measurements.
+    % Filtering improvement relative to the noisy measurements.
     fig = newFigure("Filtering improvement", figureVisible);
-    layout = tiledlayout(fig, 1, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, 1, numel(stateFields), 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         noisyNorm = rowNorm(sampled.(field).noisyError);
         floorValue = max(eps(max(noisyNorm)), realmin);
@@ -409,14 +408,14 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filtering_improvement", saveFigures);
 
-    % Figure 16: close overlay of both filters during the first 30 minutes
+    % Close overlay of both filters during the first 30 minutes
     % after the removed initialization sample.
     zoomEnd = min(commonTime(1) + 30*60, commonTime(end));
     zoomMask = commonTime <= zoomEnd;
     fig = newFigure("Filter identity overlays", figureVisible);
-    layout = tiledlayout(fig, 3, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 3, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         for axisIndex = 1:3
             ax = nexttile(layout);
@@ -430,7 +429,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             grid(ax, 'on');
             title(ax, stateNames(stateIndex) + " " + axisNames(axisIndex));
             ylabel(ax, units(stateIndex));
-            if stateIndex == 3
+            if stateIndex == numel(stateFields)
                 xlabel(ax, 'Elapsed time (minutes)');
             end
             if stateIndex == 1 && axisIndex == 1
@@ -443,14 +442,14 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_identity_overlays", saveFigures);
 
-    % Figure 17: one-to-one scatter. Identical filters lie on the dashed
+    % One-to-one scatter. Identical filters lie on the dashed
     % diagonal in every component.
     pointCount = min(numel(commonTime), 5000);
     scatterIndices = unique(round(linspace(1, numel(commonTime), pointCount)));
     fig = newFigure("Filter identity scatter", figureVisible);
-    layout = tiledlayout(fig, 3, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 3, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         for axisIndex = 1:3
             ax = nexttile(layout);
@@ -477,11 +476,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_identity_scatter", saveFigures);
 
-    % Figure 18: component-wise distributions of the direct differences.
+    % Component-wise distributions of the direct differences.
     fig = newFigure("Filter difference distributions", figureVisible);
-    layout = tiledlayout(fig, 3, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 3, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         for axisIndex = 1:3
             ax = nexttile(layout);
@@ -500,11 +499,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_difference_distributions", saveFigures);
 
-    % Figure 19: RMS and maximum absolute filter-to-filter differences.
+    % RMS and maximum absolute filter-to-filter differences.
     fig = newFigure("Filter difference statistics", figureVisible);
-    layout = tiledlayout(fig, 1, 3, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, 1, numel(stateFields), 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         ax = nexttile(layout);
         subset = identityMetrics( ...
             identityMetrics.State == stateNames(stateIndex) & ...
@@ -526,11 +525,11 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_difference_statistics", saveFigures);
 
-    % Figure 20: difference magnitude normalized by Kalman output magnitude.
+    % Difference magnitude normalized by Kalman output magnitude.
     fig = newFigure("Relative filter differences", figureVisible);
-    layout = tiledlayout(fig, 3, 1, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 1, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         denominator = max(rowNorm(identity.(field).kalman), realmin);
         relativeDifference = rowNorm(identity.(field).difference) ./ ...
@@ -540,7 +539,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             'Color', [0.4940 0.1840 0.5560]);
         grid(ax, 'on');
         ylabel(ax, stateNames(stateIndex));
-        if stateIndex == 3
+        if stateIndex == numel(stateFields)
             xlabel(ax, 'Elapsed time (hours)');
         end
     end
@@ -548,14 +547,14 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_relative_difference", saveFigures);
 
-    % Figure 21: differences at every dense sample and specifically at the
+    % Differences at every dense sample and specifically at the
     % common 60-second measurement times.
     measurementMask = ismember(commonTime, sampleTime);
     fig = newFigure("Filter differences at measurement times", ...
         figureVisible);
-    layout = tiledlayout(fig, 3, 1, 'TileSpacing', 'compact', ...
+    layout = tiledlayout(fig, numel(stateFields), 1, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         differenceNorm = rowNorm(identity.(field).difference);
         ax = nexttile(layout);
@@ -571,13 +570,33 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             legend(ax, {'All samples', 'Measurement times'}, ...
                 'Location', 'best');
         end
-        if stateIndex == 3
+        if stateIndex == numel(stateFields)
             xlabel(ax, 'Elapsed time (hours)');
         end
     end
     title(layout, 'Filter difference norms at measurement times');
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "filter_difference_measurement_times", saveFigures);
+
+    % The Kalman model retains the J2 acceleration calculated from noisy
+    % position as an input, although acceleration is not a filter state.
+    if ~isempty(kalman.noisy.acceleration)
+        fig = newFigure("Kalman acceleration input", figureVisible);
+        layout = tiledlayout(fig, 3, 1, 'TileSpacing', 'compact', ...
+            'Padding', 'compact');
+        for axisIndex = 1:3
+            ax = nexttile(layout);
+            plot(ax, kalman.noisy.time/3600, ...
+                kalman.noisy.acceleration(:,axisIndex), ...
+                'Color', [0.4940 0.1840 0.5560]);
+            grid(ax, 'on');
+            ylabel(ax, axisNames(axisIndex) + " (m/s^2)");
+        end
+        xlabel(nexttile(layout, 3), 'Elapsed time (hours)');
+        title(layout, 'Kalman J2 acceleration from noisy position');
+        figureFiles(end+1) = finishFigure(fig, plotFolder, ...
+            "kalman_acceleration_input", saveFigures);
+    end
 
     analysis = struct;
     analysis.metrics = metrics;
@@ -594,7 +613,7 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
 end
 
 function compareSourceData(kalman, parameterFlow)
-    fields = ["position", "velocity", "acceleration"];
+    fields = ["position", "velocity"];
     if ~isequal(kalman.truth.time, parameterFlow.truth.time) || ...
             ~isequal(kalman.noisy.time, parameterFlow.noisy.time)
         warning('analyzeFilterResults:SourceTimeMismatch', ...
@@ -635,17 +654,18 @@ function magnitude = rowNorm(values)
 end
 
 function metrics = buildMetrics(sampled, stateNames, stateFields, units)
-    stateColumn = strings(9,1);
-    methodColumn = strings(9,1);
-    unitColumn = strings(9,1);
-    rmse = zeros(9,3);
-    vectorRMSE = zeros(9,1);
-    medianNorm = zeros(9,1);
-    maximumNorm = zeros(9,1);
+    rowCount = numel(stateFields) * 3;
+    stateColumn = strings(rowCount,1);
+    methodColumn = strings(rowCount,1);
+    unitColumn = strings(rowCount,1);
+    rmse = zeros(rowCount,3);
+    vectorRMSE = zeros(rowCount,1);
+    medianNorm = zeros(rowCount,1);
+    maximumNorm = zeros(rowCount,1);
     methods = ["Noisy", "Kalman", "Parameter Flow"];
     errorFields = ["noisyError", "kalmanError", "parameterFlowError"];
     row = 0;
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         for methodIndex = 1:3
             row = row + 1;
@@ -669,7 +689,7 @@ end
 
 function metrics = buildIdentityMetrics( ...
         identity, stateNames, stateFields, units, axisNames)
-    rowCount = 3 * 4;
+    rowCount = numel(stateFields) * 4;
     stateColumn = strings(rowCount,1);
     axisColumn = strings(rowCount,1);
     unitColumn = strings(rowCount,1);
@@ -680,7 +700,7 @@ function metrics = buildIdentityMetrics( ...
     correlation = zeros(rowCount,1);
     row = 0;
 
-    for stateIndex = 1:3
+    for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         kalman = identity.(field).kalman;
         parameterFlow = identity.(field).parameterFlow;

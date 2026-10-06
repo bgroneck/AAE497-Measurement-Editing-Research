@@ -1,5 +1,5 @@
 function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePrefix)
-%SAVEFILTERSIMULATIONCSVS Save a filter simulation's nine outputs as CSVs.
+%SAVEFILTERSIMULATIONCSVS Save filter simulation outputs as CSVs.
 %
 %   files = saveFilterSimulationCSVs(simOut, outputFolder, filePrefix)
 %   extracts the root-level output dataset from SIMOUT and writes three
@@ -9,25 +9,25 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %       <filePrefix>_noisy.csv
 %       <filePrefix>_filtered.csv
 %
-%   Each CSV contains:
+%   Every CSV contains:
 %
-%       Time_s, X_m, Y_m, Z_m, VX_mps, VY_mps, VZ_mps,
-%       AX_mps2, AY_mps2, AZ_mps2
+%       Time_s, X_m, Y_m, Z_m, VX_mps, VY_mps, VZ_mps
+%
+%   Acceleration columns are included only when that output exists. The
+%   seven-output Kalman model saves noisy acceleration but has no filtered
+%   or truth acceleration output. The nine-output Parameter Flow model
+%   saves acceleration in all three CSVs.
 %
 %   SIMULATIONOUTPUT can be either:
 %       * a Simulink.SimulationOutput containing yout, or
 %       * the yout Simulink.SimulationData.Dataset itself.
 %
-%   The expected nine-port order in the current models is:
-%       1 filtered position       6 noisy acceleration
-%       2 filtered velocity       7 truth position
-%       3 filtered acceleration   8 truth velocity
-%       4 noisy position          9 truth acceleration
-%       5 noisy velocity
-%
-%   The currently saved Kalman model contains a tenth root outport because
-%   port 6 is attached to a commented J2GravModel1 block. That specific
-%   ten-port layout is recognized and port 6 is ignored automatically.
+%   Seven-port Kalman order: filtered position, filtered velocity, noisy
+%   position, noisy velocity, truth position, truth velocity, noisy
+%   acceleration. The nine-port Parameter Flow order is filtered position,
+%   filtered velocity, filtered acceleration, noisy position, noisy
+%   velocity, noisy acceleration, truth position, truth velocity, truth
+%   acceleration.
 %
 %   Example, after running a model with workspace output SIMOUT:
 %
@@ -47,7 +47,7 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
         "filtered position");
     filteredVelocity = getVectorSignal(yout, portIndices(2), ...
         "filtered velocity");
-    filteredAcceleration = getVectorSignal(yout, portIndices(3), ...
+    filteredAcceleration = getOptionalVectorSignal(yout, portIndices(3), ...
         "filtered acceleration");
     noisyPosition = getVectorSignal(yout, portIndices(4), ...
         "noisy position");
@@ -59,7 +59,7 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
         "truth position");
     truthVelocity = getVectorSignal(yout, portIndices(8), ...
         "truth velocity");
-    truthAcceleration = getVectorSignal(yout, portIndices(9), ...
+    truthAcceleration = getOptionalVectorSignal(yout, portIndices(9), ...
         "truth acceleration");
 
     truthTable = combineStateSignals( ...
@@ -112,16 +112,23 @@ end
 
 function indices = resolvePortIndices(yout)
     count = numElements(yout);
-    if count == 9
+    if count == 7
+        indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
+    elseif count == 9
         indices = 1:9;
-        return;
-
     else
         error('saveFilterSimulationCSVs:UnexpectedOutputCount', ...
-        ['Expected the current nine-output layout. Found %d dataset ' ...
-         'elements instead.'], count);
+            ['Expected the seven-output Kalman or nine-output Parameter ' ...
+             'Flow layout. Found %d dataset elements instead.'], count);
     end
+end
 
+function signal = getOptionalVectorSignal(yout, index, description)
+    if index == 0
+        signal = [];
+    else
+        signal = getVectorSignal(yout, index, description);
+    end
 end
 
 function signal = getVectorSignal(yout, index, description)
@@ -183,14 +190,18 @@ end
 function outputTable = combineStateSignals(position, velocity, acceleration, label)
     requireMatchingTime(position.time, velocity.time, ...
         label + " position", label + " velocity");
-    requireMatchingTime(position.time, acceleration.time, ...
-        label + " position", label + " acceleration");
+    data = [position.time, position.data, velocity.data];
+    variableNames = {'Time_s', 'X_m', 'Y_m', 'Z_m', ...
+        'VX_mps', 'VY_mps', 'VZ_mps'};
+    if ~isempty(acceleration)
+        requireMatchingTime(position.time, acceleration.time, ...
+            label + " position", label + " acceleration");
+        data = [data, acceleration.data];
+        variableNames = [variableNames, ...
+            {'AX_mps2', 'AY_mps2', 'AZ_mps2'}];
+    end
 
-    outputTable = array2table( ...
-        [position.time, position.data, velocity.data, acceleration.data], ...
-        'VariableNames', {'Time_s', 'X_m', 'Y_m', 'Z_m', ...
-        'VX_mps', 'VY_mps', 'VZ_mps', ...
-        'AX_mps2', 'AY_mps2', 'AZ_mps2'});
+    outputTable = array2table(data, 'VariableNames', variableNames);
 end
 
 function requireMatchingTime(firstTime, secondTime, firstName, secondName)
