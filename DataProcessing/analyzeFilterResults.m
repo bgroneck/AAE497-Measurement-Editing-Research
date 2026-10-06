@@ -5,7 +5,9 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
 %   loads the CSV files produced by saveFilterSimulationCSVs for both
 %   filters, removes each filter's initialization sample, opens a collection
 %   of comparison figures, and saves PNG copies plus numerical summaries in
-%   DataProcessing/filterComparisonPlots.
+%   DataProcessing/filterComparisonPlots. Dense error curves use cubic
+%   Hermite interpolation of the 60-second truth position and velocity;
+%   summary accuracy metrics use only timestamps with known truth samples.
 %
 %   analysis = analyzeFilterResults(saveFigures, figureVisible)
 %   controls whether PNGs are written and whether figures are visible.
@@ -72,15 +74,31 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             'The saved CSV files have no common comparison interval.');
     end
 
+    % Truth is saved every 60 seconds, but filter estimates are saved every
+    % second. Reconstruct the intervening truth with cubic Hermite segments
+    % constrained by BOTH the known position and velocity at each endpoint.
+    % Interpolating the two channels independently can produce a position
+    % curve whose derivative disagrees with the supplied truth velocity.
+    [kalmanTruthPosition, kalmanTruthVelocity] = interpolateTruthState( ...
+        reference.time, reference.position, reference.velocity, ...
+        kalman.filtered.time);
+    [parameterFlowTruthPosition, parameterFlowTruthVelocity] = ...
+        interpolateTruthState(reference.time, reference.position, ...
+        reference.velocity, parameterFlow.filtered.time);
+    dense.position.kalmanTruth = kalmanTruthPosition;
+    dense.position.parameterFlowTruth = parameterFlowTruthPosition;
+    dense.velocity.kalmanTruth = kalmanTruthVelocity;
+    dense.velocity.parameterFlowTruth = parameterFlowTruthVelocity;
+    linearTruthPosition = interp1(reference.time, reference.position, ...
+        parameterFlow.filtered.time, 'linear');
+    linearDifference = rowNorm(linearTruthPosition - ...
+        dense.position.parameterFlowTruth);
+
     for stateIndex = 1:numel(stateFields)
         field = stateFields(stateIndex);
         truthValues = reference.(field);
         sampledTruthValues = truthValues(sampleMask,:);
 
-        dense.(field).kalmanTruth = interpolateSignal( ...
-            reference.time, truthValues, kalman.filtered.time);
-        dense.(field).parameterFlowTruth = interpolateSignal( ...
-            reference.time, truthValues, parameterFlow.filtered.time);
         dense.(field).kalmanError = kalman.filtered.(field) - ...
             dense.(field).kalmanTruth;
         dense.(field).parameterFlowError = ...
@@ -105,7 +123,6 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     end
 
     figureFiles = strings(0, 1);
-    truthHours = reference.time / 3600;
     sampleHours = sampleTime / 3600;
     kalmanHours = kalman.filtered.time / 3600;
     parameterFlowHours = parameterFlow.filtered.time / 3600;
@@ -119,7 +136,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             'Padding', 'compact');
         for axisIndex = 1:3
             ax = nexttile(layout);
-            plot(ax, truthHours, reference.(field)(:, axisIndex), ...
+            plot(ax, parameterFlowHours, ...
+                dense.(field).parameterFlowTruth(:, axisIndex), ...
                 'k-', 'LineWidth', 1.5);
             hold(ax, 'on');
             plot(ax, parameterFlow.noisy.time/3600, ...
@@ -133,7 +151,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
             grid(ax, 'on');
             ylabel(ax, axisNames(axisIndex) + " (" + units(stateIndex) + ")");
             if axisIndex == 1
-                legend(ax, {'Truth', 'Noisy measurement', 'Kalman', ...
+                legend(ax, {'Truth (Hermite between samples)', ...
+                    'Noisy measurement', 'Kalman', ...
                     'Parameter Flow'}, 'Location', 'best');
             end
         end
@@ -206,6 +225,49 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     title(layout, 'Error-vector magnitudes');
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "error_magnitudes", saveFigures);
+
+    % Separate the genuine between-measurement drift from the visual bias
+    % that a straight-line truth chord would introduce.
+    phaseSeconds = (0:59)';
+    phaseKalmanRMSE = zeros(size(phaseSeconds));
+    phaseParameterFlowRMSE = zeros(size(phaseSeconds));
+    phaseLinearBiasRMSE = zeros(size(phaseSeconds));
+    for phaseIndex = 1:numel(phaseSeconds)
+        phase = phaseSeconds(phaseIndex);
+        kalmanMask = mod(kalman.filtered.time, 60) == phase;
+        parameterFlowMask = mod(parameterFlow.filtered.time, 60) == phase;
+        phaseKalmanRMSE(phaseIndex) = sqrt(mean( ...
+            rowNorm(dense.position.kalmanError(kalmanMask,:)).^2));
+        phaseParameterFlowRMSE(phaseIndex) = sqrt(mean( ...
+            rowNorm(dense.position.parameterFlowError( ...
+                parameterFlowMask,:)).^2));
+        phaseLinearBiasRMSE(phaseIndex) = sqrt(mean( ...
+            linearDifference(parameterFlowMask).^2));
+    end
+    fig = newFigure("Position error by measurement phase", figureVisible);
+    layout = tiledlayout(fig, 2, 1, 'TileSpacing', 'compact', ...
+        'Padding', 'compact');
+    ax = nexttile(layout);
+    plot(ax, phaseSeconds, phaseKalmanRMSE, '-', ...
+        'Color', [0 0.4470 0.7410], 'LineWidth', 1.5);
+    hold(ax, 'on');
+    plot(ax, phaseSeconds, phaseParameterFlowRMSE, '-', ...
+        'Color', [0.8500 0.3250 0.0980], 'LineWidth', 1.5);
+    yline(ax, sqrt(mean(rowNorm(sampled.position.noisyError).^2)), ...
+        'k:', 'Noisy position at measurement times');
+    grid(ax, 'on');
+    ylabel(ax, 'Position vector RMSE (m)');
+    legend(ax, {'Kalman', 'Parameter Flow', 'Noisy measurement'}, ...
+        'Location', 'best');
+    title(ax, 'Filter error against position/velocity-interpolated truth');
+    ax = nexttile(layout);
+    plot(ax, phaseSeconds, phaseLinearBiasRMSE, 'k-', 'LineWidth', 1.5);
+    grid(ax, 'on');
+    xlabel(ax, 'Seconds since last measurement');
+    ylabel(ax, 'Truth-chord difference (m)');
+    title(ax, 'Apparent error from using straight-line truth interpolation');
+    figureFiles(end+1) = finishFigure(fig, plotFolder, ...
+        "position_error_by_measurement_phase", saveFigures);
 
     % Put both filtered outputs on one common dense grid for direct identity
     % checks. The initialization sample was removed while loading.
@@ -325,8 +387,9 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     % Figure 13: 3-D orbit position comparison.
     fig = newFigure("3-D position comparison", figureVisible);
     ax = axes(fig);
-    plot3(ax, reference.position(:,1)/1000, ...
-        reference.position(:,2)/1000, reference.position(:,3)/1000, ...
+    plot3(ax, dense.position.parameterFlowTruth(:,1)/1000, ...
+        dense.position.parameterFlowTruth(:,2)/1000, ...
+        dense.position.parameterFlowTruth(:,3)/1000, ...
         'k-', 'LineWidth', 1.8);
     hold(ax, 'on');
     plot3(ax, parameterFlow.noisy.position(:,1)/1000, ...
@@ -345,7 +408,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     grid(ax, 'on');
     xlabel(ax, 'X (km)'); ylabel(ax, 'Y (km)'); zlabel(ax, 'Z (km)');
     title(ax, 'Three-dimensional position trajectory');
-    legend(ax, {'Truth', 'Noisy measurement', 'Kalman', ...
+    legend(ax, {'Truth (Hermite between samples)', ...
+        'Noisy measurement', 'Kalman', ...
         'Parameter Flow'}, 'Location', 'best');
     view(ax, 3);
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
@@ -603,6 +667,17 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     analysis.identityMetrics = identityMetrics;
     analysis.figureFiles = figureFiles(figureFiles ~= "");
     analysis.plotFolder = string(plotFolder);
+    analysis.denseTruthMethod = "cubic Hermite using truth position and velocity";
+    analysis.linearTruthInterpolationDifference = struct( ...
+        'VectorRMSE_m', sqrt(mean(linearDifference.^2)), ...
+        'Maximum_m', max(linearDifference));
+    previousSplinePosition = interpolateSignal( ...
+        reference.time, reference.position, parameterFlow.filtered.time);
+    splineDifference = rowNorm(previousSplinePosition - ...
+        dense.position.parameterFlowTruth);
+    analysis.previousSplineTruthInterpolationDifference = struct( ...
+        'VectorRMSE_m', sqrt(mean(splineDifference.^2)), ...
+        'Maximum_m', max(splineDifference));
 
     disp(metrics);
     disp(identityMetrics);
@@ -647,6 +722,38 @@ function interpolated = interpolateSignal(sourceTime, sourceData, targetTime)
         error('analyzeFilterResults:InterpolationRange', ...
             'A target time lies outside the available source-data range.');
     end
+end
+
+function [position, velocity] = interpolateTruthState( ...
+        sourceTime, sourcePosition, sourceVelocity, targetTime)
+    % Piecewise cubic position with an analytic, consistent velocity.
+    % These are estimates between truth samples, not new truth samples.
+    sourceTime = sourceTime(:);
+    targetTime = targetTime(:);
+    if numel(sourceTime) < 2 || any(diff(sourceTime) <= 0) || ...
+            any(targetTime < sourceTime(1) | targetTime > sourceTime(end))
+        error('analyzeFilterResults:TruthInterpolationRange', ...
+            'Truth times must increase and cover every filter timestamp.');
+    end
+
+    interval = interp1(sourceTime, (1:numel(sourceTime))', ...
+        targetTime, 'previous');
+    interval = min(interval, numel(sourceTime)-1);
+    step = sourceTime(interval+1) - sourceTime(interval);
+    u = (targetTime - sourceTime(interval)) ./ step;
+    p0 = sourcePosition(interval,:);
+    p1 = sourcePosition(interval+1,:);
+    v0 = sourceVelocity(interval,:);
+    v1 = sourceVelocity(interval+1,:);
+
+    position = (2*u.^3 - 3*u.^2 + 1).*p0 + ...
+        (u.^3 - 2*u.^2 + u).*(step.*v0) + ...
+        (-2*u.^3 + 3*u.^2).*p1 + ...
+        (u.^3 - u.^2).*(step.*v1);
+    velocity = ((6*u.^2 - 6*u).*p0 + ...
+        (3*u.^2 - 4*u + 1).*(step.*v0) + ...
+        (-6*u.^2 + 6*u).*p1 + ...
+        (3*u.^2 - 2*u).*(step.*v1)) ./ step;
 end
 
 function magnitude = rowNorm(values)
