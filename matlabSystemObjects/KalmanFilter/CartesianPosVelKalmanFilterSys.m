@@ -111,7 +111,10 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
         end
 
-        function y = stepImpl(obj, gravAccVec, observation, observeBool)
+        function [stateEstimate, measUpdateBool, hasInitialMeasurement, ...
+                stateCovar, innovation, innovationCovar, gain, ...
+                postFitResidual] = stepImpl( ...
+                obj, gravAccVec, observation, observeBool)
             obj.MeasUpdateBool = observeBool;
 
             % Use the first valid measurement as the initial estimate. This
@@ -127,53 +130,59 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                 obj.PostFitResidual = zeros(6, 1);
                 obj.HasInitialMeasurement = true;
 
-                y = reshape(obj.State, size(observation));
-                return
-            end
-            
-            % Predict the state and covariance.
-            predictedState = obj.statePropagation(obj.State, gravAccVec);
-            predictedCovar = obj.ProcModel * obj.StateCovar * ...
-                obj.ProcModel' + obj.ProcessNoiseCovar;
-
-            if obj.MeasUpdateBool
-                measurement = observation(:);
-
-                % Compute the innovation and optimal Kalman gain. Matrix
-                % right-division avoids explicitly inverting the innovation
-                % covariance.
-                obj.Innovation = measurement - ...
-                    obj.MeasModel * predictedState;
-                obj.InnovationCovar = obj.MeasModel * ...
-                    predictedCovar * obj.MeasModel' + ...
-                    obj.MeasurementNoiseCovar;
-                obj.Gain = (predictedCovar * obj.MeasModel') / ...
-                    obj.InnovationCovar;
-
-                % Correct the state and use the Joseph covariance update to
-                % preserve symmetry and positive semidefiniteness.
-                obj.State = predictedState + obj.Gain * obj.Innovation;
-                correction = eye(6) - ...
-                    obj.Gain * obj.MeasModel;
-                obj.StateCovar = correction * predictedCovar * ...
-                    correction' + obj.Gain * ...
-                    obj.MeasurementNoiseCovar * obj.Gain';
-                obj.StateCovar = 0.5 * ...
-                    (obj.StateCovar + obj.StateCovar');
-                obj.PostFitResidual = measurement - ...
-                    obj.MeasModel * obj.State;
             else
-                obj.State = predictedState;
-                obj.StateCovar = 0.5 * ...
-                    (predictedCovar + predictedCovar');
-                obj.Innovation = zeros(6, 1);
-                obj.InnovationCovar = zeros(6);
-                obj.Gain = zeros(6);
-                obj.PostFitResidual = zeros(6, 1);
+                % Predict the state and covariance.
+                predictedState = obj.statePropagation(obj.State, gravAccVec);
+                predictedCovar = obj.ProcModel * obj.StateCovar * ...
+                    obj.ProcModel' + obj.ProcessNoiseCovar;
+
+                if obj.MeasUpdateBool
+                    measurement = observation(:);
+
+                    % Compute the innovation and optimal Kalman gain. Matrix
+                    % right-division avoids explicitly inverting the innovation
+                    % covariance.
+                    obj.Innovation = measurement - ...
+                        obj.MeasModel * predictedState;
+                    obj.InnovationCovar = obj.MeasModel * ...
+                        predictedCovar * obj.MeasModel' + ...
+                        obj.MeasurementNoiseCovar;
+                    obj.Gain = (predictedCovar * obj.MeasModel') / ...
+                        obj.InnovationCovar;
+
+                    % Correct the state and use the Joseph covariance update to
+                    % preserve symmetry and positive semidefiniteness.
+                    obj.State = predictedState + obj.Gain * obj.Innovation;
+                    correction = eye(6) - ...
+                        obj.Gain * obj.MeasModel;
+                    obj.StateCovar = correction * predictedCovar * ...
+                        correction' + obj.Gain * ...
+                        obj.MeasurementNoiseCovar * obj.Gain';
+                    obj.StateCovar = 0.5 * ...
+                        (obj.StateCovar + obj.StateCovar');
+                    obj.PostFitResidual = measurement - ...
+                        obj.MeasModel * obj.State;
+                else
+                    obj.State = predictedState;
+                    obj.StateCovar = 0.5 * ...
+                        (predictedCovar + predictedCovar');
+                    obj.Innovation = zeros(6, 1);
+                    obj.InnovationCovar = zeros(6);
+                    obj.Gain = zeros(6);
+                    obj.PostFitResidual = zeros(6, 1);
+                end
             end
 
-            % Preserve the input vector orientation at the output.
-            y = reshape(obj.State, size(observation));
+            % Publish the state estimate and diagnostic discrete states on
+            % separate, fixed-size output ports.
+            stateEstimate = reshape(obj.State, size(observation));
+            measUpdateBool = obj.MeasUpdateBool;
+            hasInitialMeasurement = obj.HasInitialMeasurement;
+            stateCovar = obj.StateCovar;
+            innovation = obj.Innovation;
+            innovationCovar = obj.InnovationCovar;
+            gain = obj.Gain;
+            postFitResidual = obj.PostFitResidual;
         end
 
         function resetImpl(obj)
@@ -237,23 +246,51 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         end
 
         function n = getNumOutputsImpl(~)
-            n = 1;
+            n = 8;
         end
 
-        function sz = getOutputSizeImpl(obj)
-            sz = propagatedInputSize(obj, 2);
+        function [sz1, sz2, sz3, sz4, sz5, sz6, sz7, sz8] = getOutputSizeImpl(obj)
+            sz1 = propagatedInputSize(obj, 2);
+            sz2 = [1 1];
+            sz3 = [1 1];
+            sz4 = [6 6];
+            sz5 = [6 1];
+            sz6 = [6 6];
+            sz7 = [6 6];
+            sz8 = [6 1];
         end
 
-        function dt = getOutputDataTypeImpl(~)
-            dt = 'double';
+        function [dt1, dt2, dt3, dt4, dt5, dt6, dt7, dt8] = getOutputDataTypeImpl(~)
+            dt1 = 'double';
+            dt2 = 'logical';
+            dt3 = 'logical';
+            dt4 = 'double';
+            dt5 = 'double';
+            dt6 = 'double';
+            dt7 = 'double';
+            dt8 = 'double';
         end
 
-        function c = isOutputComplexImpl(~)
-            c = false;
+        function [c1, c2, c3, c4, c5, c6, c7, c8] = isOutputComplexImpl(~)
+            c1 = false;
+            c2 = false;
+            c3 = false;
+            c4 = false;
+            c5 = false;
+            c6 = false;
+            c7 = false;
+            c8 = false;
         end
 
-        function f = isOutputFixedSizeImpl(~)
-            f = true;
+        function [f1, f2, f3, f4, f5, f6, f7, f8] = isOutputFixedSizeImpl(~)
+            f1 = true;
+            f2 = true;
+            f3 = true;
+            f4 = true;
+            f5 = true;
+            f6 = true;
+            f7 = true;
+            f8 = true;
         end
 
         function flag = supports1DVectorsImpl(~)
@@ -270,8 +307,15 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
             name3 = 'observation update (Bool)';
         end
 
-        function name = getOutputNamesImpl(~)
-            name = 'stateEstimate';
+        function [name1, name2, name3, name4, name5, name6, name7, name8] = getOutputNamesImpl(~)
+            name1 = 'stateEstimate';
+            name2 = 'MeasUpdateBool';
+            name3 = 'HasInitialMeasurement';
+            name4 = 'StateCovar';
+            name5 = 'Innovation';
+            name6 = 'InnovationCovar';
+            name7 = 'Gain';
+            name8 = 'PostFitResidual';
         end
 
         function [sz, dt, cp] = getDiscreteStateSpecificationImpl(~,name)

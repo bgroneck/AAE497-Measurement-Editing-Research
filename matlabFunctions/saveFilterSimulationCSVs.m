@@ -15,8 +15,9 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %
 %   Acceleration columns are included only when that output exists. The
 %   seven-output Kalman model saves noisy acceleration but has no filtered
-%   or truth acceleration output. The nine-output Parameter Flow model
-%   saves acceleration in all three CSVs.
+%   or truth acceleration output. A fourteen-output Kalman model additionally
+%   saves the seven filter diagnostic outputs as separate CSV files. The
+%   nine-output Parameter Flow model saves acceleration in all three CSVs.
 %
 %   SIMULATIONOUTPUT can be either:
 %       * a Simulink.SimulationOutput containing yout, or
@@ -41,7 +42,7 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
     end
 
     yout = getOutputDataset(simulationOutput);
-    portIndices = resolvePortIndices(yout);
+    [portIndices, diagnosticIndices] = resolvePortIndices(yout);
 
     filteredPosition = getVectorSignal(yout, portIndices(1), ...
         "filtered position");
@@ -82,6 +83,54 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
     writetable(truthTable, files.truth);
     writetable(noisyTable, files.noisy);
     writetable(filteredTable, files.filtered);
+
+    if any(diagnosticIndices)
+        measUpdateBool = getNumericSignal(yout, diagnosticIndices(1), ...
+            "measurement-update flag", 1);
+        hasInitialMeasurement = getNumericSignal( ...
+            yout, diagnosticIndices(2), "initial-measurement flag", 1);
+        stateCovar = getNumericSignal(yout, diagnosticIndices(3), ...
+            "state covariance", 36);
+        innovation = getNumericSignal(yout, diagnosticIndices(4), ...
+            "innovation", 6);
+        innovationCovar = getNumericSignal(yout, diagnosticIndices(5), ...
+            "innovation covariance", 36);
+        gain = getNumericSignal(yout, diagnosticIndices(6), ...
+            "Kalman gain", 36);
+        postFitResidual = getNumericSignal(yout, diagnosticIndices(7), ...
+            "post-fit residual", 6);
+
+        files.measUpdateBool = fullfile(outputFolder, ...
+            filePrefix + "_meas_update_bool.csv");
+        files.hasInitialMeasurement = fullfile(outputFolder, ...
+            filePrefix + "_has_initial_measurement.csv");
+        files.stateCovar = fullfile(outputFolder, ...
+            filePrefix + "_state_covariance.csv");
+        files.innovation = fullfile(outputFolder, ...
+            filePrefix + "_innovation.csv");
+        files.innovationCovar = fullfile(outputFolder, ...
+            filePrefix + "_innovation_covariance.csv");
+        files.gain = fullfile(outputFolder, ...
+            filePrefix + "_gain.csv");
+        files.postFitResidual = fullfile(outputFolder, ...
+            filePrefix + "_post_fit_residual.csv");
+
+        writetable(scalarDiagnosticTable( ...
+            measUpdateBool, "MeasUpdateBool"), files.measUpdateBool);
+        writetable(scalarDiagnosticTable( ...
+            hasInitialMeasurement, "HasInitialMeasurement"), ...
+            files.hasInitialMeasurement);
+        writetable(matrixDiagnosticTable(stateCovar, "P"), ...
+            files.stateCovar);
+        writetable(stateVectorDiagnosticTable(innovation, "Innovation"), ...
+            files.innovation);
+        writetable(matrixDiagnosticTable(innovationCovar, "S"), ...
+            files.innovationCovar);
+        writetable(matrixDiagnosticTable(gain, "K"), files.gain);
+        writetable(stateVectorDiagnosticTable( ...
+            postFitResidual, "PostFitResidual"), ...
+            files.postFitResidual);
+    end
 end
 
 function yout = getOutputDataset(simulationOutput)
@@ -110,16 +159,21 @@ function yout = getOutputDataset(simulationOutput)
          'Simulink.SimulationData.Dataset.']);
 end
 
-function indices = resolvePortIndices(yout)
+function [indices, diagnosticIndices] = resolvePortIndices(yout)
     count = numElements(yout);
+    diagnosticIndices = zeros(1, 7);
     if count == 7
         indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
     elseif count == 9
         indices = 1:9;
+    elseif count == 14
+        indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
+        diagnosticIndices = 8:14;
     else
         error('saveFilterSimulationCSVs:UnexpectedOutputCount', ...
-            ['Expected the seven-output Kalman or nine-output Parameter ' ...
-             'Flow layout. Found %d dataset elements instead.'], count);
+            ['Expected the seven- or fourteen-output Kalman layout, or ' ...
+             'the nine-output Parameter Flow layout. Found %d dataset ' ...
+             'elements instead.'], count);
     end
 end
 
@@ -132,6 +186,10 @@ function signal = getOptionalVectorSignal(yout, index, description)
 end
 
 function signal = getVectorSignal(yout, index, description)
+    signal = getNumericSignal(yout, index, description, 3);
+end
+
+function signal = getNumericSignal(yout, index, description, expectedWidth)
     element = yout.getElement(index);
     if isa(element, 'Simulink.SimulationData.Signal')
         values = element.Values;
@@ -154,10 +212,10 @@ function signal = getVectorSignal(yout, index, description)
     end
 
     data = orientSamplesByRow(data, numel(time), description);
-    if size(data, 2) ~= 3
+    if size(data, 2) ~= expectedWidth
         error('saveFilterSimulationCSVs:WrongSignalWidth', ...
-            '%s has %d components; expected a three-element vector.', ...
-            description, size(data, 2));
+            '%s has %d components; expected %d.', ...
+            description, size(data, 2), expectedWidth);
     end
 
     signal = struct('time', time, 'data', double(data));
@@ -202,6 +260,32 @@ function outputTable = combineStateSignals(position, velocity, acceleration, lab
     end
 
     outputTable = array2table(data, 'VariableNames', variableNames);
+end
+
+function outputTable = scalarDiagnosticTable(signal, variableName)
+    outputTable = table(signal.time, logical(signal.data(:,1)), ...
+        'VariableNames', {'Time_s', char(variableName)});
+end
+
+function outputTable = stateVectorDiagnosticTable(signal, prefix)
+    stateNames = ["X", "Y", "Z", "VX", "VY", "VZ"];
+    variableNames = ["Time_s", prefix + "_" + stateNames];
+    outputTable = array2table([signal.time, signal.data], ...
+        'VariableNames', cellstr(variableNames));
+end
+
+function outputTable = matrixDiagnosticTable(signal, prefix)
+    matrixWidth = 6;
+    variableNames = strings(1, matrixWidth^2);
+    variableIndex = 0;
+    for column = 1:matrixWidth
+        for row = 1:matrixWidth
+            variableIndex = variableIndex + 1;
+            variableNames(variableIndex) = prefix + "_" + row + "_" + column;
+        end
+    end
+    outputTable = array2table([signal.time, signal.data], ...
+        'VariableNames', cellstr(["Time_s", variableNames]));
 end
 
 function requireMatchingTime(firstTime, secondTime, firstName, secondName)
