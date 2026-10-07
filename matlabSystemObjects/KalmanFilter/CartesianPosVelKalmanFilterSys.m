@@ -19,7 +19,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         TimeStep = 1
 
         % Standard deviations for position, velocity, and acceleration.
-        MeasNoiseSD = [100, 100, 100, 75, 75, 75]
+        MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
         ProcNoiseSD = [ .5, .5, .5, 1, 1, 1]
 
         % Initial filter values. Empty covariance properties are derived

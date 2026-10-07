@@ -3,7 +3,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
     %
     % The nine-element state and measurement vectors are ordered as
     %
-    %   [x; y; z; vx; vy; vz; ax; ay; az]
+    %   [x; y; z; vx; vy; vz]
     %
     % The filter uses a constant-acceleration state-transition model. A
     % measurement update is performed on every call unless MeasUpdateBool
@@ -18,17 +18,15 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         PseudoTimeSteps = 10
 
         % Standard deviations for position, velocity, and acceleration.
-        MeasNoiseSD = [100, 100, 100, 25, 25, 25, ...
-            1e-1, 1e-1, 1e-1]
-        ProcNoiseSD = [1000, 1000, 1000, 250, 250, 250, ...
-            3e-4, 3e-4, 3e-4]
+        MeasNoiseSD = [100, 100, 100, 75, 75, 75]
+        ProcNoiseSD = [ .5, .5, .5, 1, 1, 1]
 
         % Initial filter values. Empty covariance properties are derived
         % from the corresponding standard-deviation vectors during setup.
-        InitialState = ones(9,1)
+        InitialState = ones(6,1)
         % InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
         %     1e-2, 1e-2, 1e-2])^2]
-        InitialInnovation = ones(9, 1)
+        InitialInnovation = ones(6, 1)
         % InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
         %     3e-4, 3e-4, 3e-4])^2]
 
@@ -39,11 +37,12 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         % Optional model overrides. Empty values select the built-in
         % constant-acceleration process model and identity measurement model.
         % ProcModel = eye(9) + diag(ones(6,1),3) %diag(repmat(val, row, col), offset)
-        MeasModel = eye(9)
+        MeasModel = eye(6)
     end
 
     properties (DiscreteState)
         MeasUpdateBool
+        HasInitialMeasurement
         State
         StateCovar
         Innovation
@@ -53,12 +52,12 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
     end
 
     properties (Access = private)
-        ProcModel = zeros(9,9)
-        ProcessNoiseCovar = zeros(9,9)
-        MeasurementNoiseCovar = zeros(9,9)
+        ProcModel = zeros(6,6)
+        ProcessNoiseCovar = zeros(6,6)
+        MeasurementNoiseCovar = zeros(6,6)
         
-        InitialCovar = zeros(9,9)
-        InitialInnovationCovar = zeros(9,9)
+        InitialCovar = zeros(6,6)
+        InitialInnovationCovar = zeros(6,6)
 
         % ProcModel = eye(9) + diag(repmat(1,6,1),3) %diag(repmat(val, row, col), offset)
         % ProcessNoiseCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
@@ -81,10 +80,9 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
             I3 = eye(3);
             Z3 = zeros(3);
         
-            obj.ProcModel = [ ...
-                I3, dt*I3, 0.5*dt^2*I3;
-                Z3, I3,    dt*I3;
-                Z3, Z3,    I3];
+            obj.ProcModel = [
+                I3, dt*I3;
+                Z3, I3];
         
             obj.ProcessNoiseCovar = diag(obj.ProcNoiseSD.^2);
             obj.MeasurementNoiseCovar = diag(obj.MeasNoiseSD.^2);
@@ -100,13 +98,44 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
             % obj.PostFitResidual(:) = zeros(9,1);
         end
 
-        function y = stepImpl(obj, observation, observeBool)
-            % Step 1: Predict the state and covariance.
-            predictedState = obj.ProcModel * obj.State;
+        function statePrior = statePropagation(obj, state, gravAcc)
+            dt = obj.TimeStep;
+            I3 = eye(3);
+
+            procMat = obj.ProcModel;
+            
+            contMat = [ ...
+                0.5*dt^2*I3;
+                dt*I3];
+
+            statePrior = procMat*state + contMat*gravAcc;
+
+        end
+
+        function y = stepImpl(obj, gravAccVec, observation, observeBool)
+            obj.MeasUpdateBool = observeBool;
+
+            % Use the first valid measurement as the initial estimate. This
+            % avoids propagating the placeholder InitialState before the
+            % filter has received any real measurement data.
+            if ~obj.HasInitialMeasurement && obj.MeasUpdateBool
+                measurement = observation(:);
+                obj.State = measurement;
+                obj.StateCovar = obj.MeasurementNoiseCovar;
+                obj.Innovation = zeros(6, 1);
+                obj.InnovationCovar = obj.MeasurementNoiseCovar;
+                obj.Gain = eye(6);
+                obj.PostFitResidual = zeros(6, 1);
+                obj.HasInitialMeasurement = true;
+
+                y = reshape(obj.State, size(observation));
+                return
+            end
+
+            % Predict the state and covariance.
+            predictedState = obj.statePropagation(obj.State, J2GravModel());
             predictedCovar = obj.ProcModel * obj.StateCovar * ...
                 obj.ProcModel' + obj.ProcessNoiseCovar;
-            
-            obj.MeasUpdateBool = observeBool;
 
             if obj.MeasUpdateBool
                 measurement = observation(:);
@@ -121,7 +150,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 pseudoMeasCovar = obj.MeasurementNoiseCovar / pseudoTimeDelta;
                 
                 % Step 3: Pseudotime Recursion
-                for i=1:(obj.PseudoTimeSteps-1)
+                for i=1:obj.PseudoTimeSteps
                     pseudoTime = pseudoTime + pseudoTimeDelta;
                 
                     % Step 3.1: Calculate Innovation Covar
@@ -152,10 +181,10 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 obj.State = predictedState;
                 obj.StateCovar = 0.5 * ...
                     (predictedCovar + predictedCovar');
-                obj.Innovation = zeros(9, 1);
-                obj.InnovationCovar = zeros(9);
-                obj.Gain = zeros(9);
-                obj.PostFitResidual = zeros(9, 1);
+                %obj.Innovation = zeros(9, 1);
+                %obj.InnovationCovar = zeros(9);
+                %obj.Gain = zeros(9);
+                %obj.PostFitResidual = zeros(9, 1);
             end
 
             % Preserve the input vector orientation at the output.
@@ -168,9 +197,10 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
             obj.StateCovar = obj.InitialCovar;
             obj.Innovation = obj.InitialInnovation;
             obj.InnovationCovar = obj.InitialInnovationCovar;
-            obj.Gain = zeros(9,9);
-            obj.PostFitResidual = zeros(9,1);
+            obj.Gain = zeros(6,6);
+            obj.PostFitResidual = zeros(6,1);
             obj.MeasUpdateBool = true;
+            obj.HasInitialMeasurement = false;
         end
         
         % function validatePropertiesImpl(obj)
@@ -218,7 +248,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         % end
 
         function n = getNumInputsImpl(~)
-            n = 2;
+            n = 3;
         end
 
         function n = getNumOutputsImpl(~)
@@ -226,7 +256,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         end
 
         function sz = getOutputSizeImpl(obj)
-            sz = propagatedInputSize(obj, 1);
+            sz = propagatedInputSize(obj, 2);
         end
 
         function dt = getOutputDataTypeImpl(~)
@@ -246,12 +276,13 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         end
 
         function icon = getIconImpl(~)
-            icon = "Cartesian 9-State Parameter Flow Filter";
+            icon = "Cartesian 6-State Parameter Flow Filter";
         end
 
-        function [name1, name2] = getInputNamesImpl(~)
-            name1 = 'measurement';
-            name2 = 'observation update (Bool)';
+        function [name1, name2, name3] = getInputNamesImpl(~)
+            name1 = 'J2 determined acceleration';
+            name2 = 'measurement';
+            name3 = 'observation update (Bool)';
         end
 
         function name = getOutputNamesImpl(~)
@@ -261,30 +292,34 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         function [sz, dt, cp] = getDiscreteStateSpecificationImpl(~,name)
             switch name
                 case 'State'
-                    sz = [9 1];     
+                    sz = [6 1];     
                     dt = 'double';    
                     cp = false;
                 case 'StateCovar'
-                    sz = [9 9];
+                    sz = [6 6];
                     dt = 'double';
                     cp = false;
                 case 'Innovation'
-                    sz = [9 1];     
+                    sz = [6 1];     
                     dt = 'double';    
                     cp = false;
                 case 'InnovationCovar'
-                    sz = [9 9];
+                    sz = [6 6];
                     dt = 'double';
                     cp = false;
                 case 'Gain'
-                    sz = [9 9];
+                    sz = [6 6];
                     dt = 'double';
                     cp = false;
                 case 'PostFitResidual'
-                    sz = [9 1];     
+                    sz = [6 1];     
                     dt = 'double';    
                     cp = false;
                 case 'MeasUpdateBool'
+                    sz = [1 1];     
+                    dt = 'boolean';    
+                    cp = false;
+                case 'HasInitialMeasurement'
                     sz = [1 1];     
                     dt = 'boolean';    
                     cp = false;
