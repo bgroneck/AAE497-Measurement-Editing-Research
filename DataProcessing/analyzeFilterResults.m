@@ -27,6 +27,8 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     parameterFlowPrefix = "cartesianOrbitalParameterFlowFilterSystem";
 
     kalman = loadFilterSimulationCSVs(kalmanFolder, kalmanPrefix, false);
+    % The Parameter Flow-specific saver retains the common state CSV
+    % schema, so comparisons do not depend on its additional pseudo files.
     parameterFlow = loadFilterSimulationCSVs( ...
         parameterFlowFolder, parameterFlowPrefix, false);
     sourceComparison = compareSourceData(kalman, parameterFlow);

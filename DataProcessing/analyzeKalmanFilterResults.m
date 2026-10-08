@@ -1,5 +1,6 @@
 function analysis = analyzeKalmanFilterResults( ...
-        resultsFolder, filePrefix, saveFigures, figureVisible)
+        resultsFolder, filePrefix, saveFigures, figureVisible, ...
+        filterLabel, summaryFileName)
 %ANALYZEKALMANFILTERRESULTS Plot and summarize one Kalman-filter run.
 %
 %   This function is designed to run from the Kalman model StopFcn after
@@ -20,9 +21,17 @@ function analysis = analyzeKalmanFilterResults( ...
     if nargin < 4
         figureVisible = 'on';
     end
+    if nargin < 5 || strlength(string(filterLabel)) == 0
+        filterLabel = "Kalman";
+    end
+    if nargin < 6 || strlength(string(summaryFileName)) == 0
+        summaryFileName = "kalman_filter_summary.csv";
+    end
 
     resultsFolder = string(resultsFolder);
     filePrefix = string(filePrefix);
+    filterLabel = string(filterLabel);
+    summaryFileName = string(summaryFileName);
     validateattributes(saveFigures, {'logical'}, {'scalar'});
     figureVisible = validatestring(figureVisible, {'on', 'off'});
 
@@ -107,7 +116,8 @@ function analysis = analyzeKalmanFilterResults( ...
             end
         end
     end
-    title(layout, 'Truth, noisy measurements, and Kalman estimates');
+    title(layout, "Truth, noisy measurements, and " + ...
+        filterLabel + " estimates");
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "state_estimates", saveFigures, figureVisible); %#ok<AGROW>
 
@@ -242,7 +252,7 @@ function analysis = analyzeKalmanFilterResults( ...
         "normalized_consistency", saveFigures, figureVisible); %#ok<AGROW>
 
     % Diagonal gain histories show whether the filter gain settles.
-    fig = newFigure('Kalman gain convergence', figureVisible, ...
+    fig = newFigure(filterLabel + ' gain convergence', figureVisible, ...
         [100 100 1100 700]);
     layout = tiledlayout(fig, 2, 1, 'TileSpacing', 'compact', ...
         'Padding', 'compact');
@@ -257,14 +267,14 @@ function analysis = analyzeKalmanFilterResults( ...
         title(ax, groupNames(groupIndex));
     end
     xlabel(nexttile(layout, 2), 'Elapsed time (hours)');
-    title(layout, 'Kalman gain convergence at measurement updates');
+    title(layout, filterLabel + ' gain convergence at measurement updates');
     figureFiles(end+1) = finishFigure(fig, plotFolder, ...
         "gain_convergence", saveFigures, figureVisible); %#ok<AGROW>
 
     metrics = buildMetrics(data, truthSamples, stateGroups, ...
-        groupNames, groupUnits);
+        groupNames, groupUnits, filterLabel);
     if saveFigures
-        summaryFile = fullfile(plotFolder, 'kalman_filter_summary.csv');
+        summaryFile = fullfile(plotFolder, summaryFileName);
         writetable(metrics, summaryFile);
     else
         summaryFile = "";
@@ -346,7 +356,7 @@ function statistic = quadraticStatistic(errors, covariance)
 end
 
 function metrics = buildMetrics(data, truthSamples, stateGroups, ...
-        groupNames, groupUnits)
+        groupNames, groupUnits, filterLabel)
     filteredSamples = interpolateSignal(data.filtered.time, ...
         [data.filtered.position, data.filtered.velocity], data.truth.time);
     noisySamples = [data.noisy.position, data.noisy.velocity];
@@ -356,7 +366,7 @@ function metrics = buildMetrics(data, truthSamples, stateGroups, ...
     vectorRMSE = zeros(4,1);
     medianVectorError = zeros(4,1);
     maximumVectorError = zeros(4,1);
-    methods = ["Noisy", "Kalman"];
+    methods = ["Noisy", filterLabel];
     row = 0;
     for groupIndex = 1:2
         indices = stateGroups{groupIndex};

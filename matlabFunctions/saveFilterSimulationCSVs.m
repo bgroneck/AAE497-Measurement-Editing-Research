@@ -16,8 +16,10 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %   Acceleration columns are included only when that output exists. The
 %   seven-output Kalman model saves noisy acceleration but has no filtered
 %   or truth acceleration output. A fourteen-output Kalman model additionally
-%   saves the seven filter diagnostic outputs as separate CSV files. The
-%   nine-output Parameter Flow model saves acceleration in all three CSVs.
+%   saves the seven filter diagnostic outputs as separate CSV files. A
+%   nineteen-output Parameter Flow model uses the same first fourteen ports;
+%   its five pseudotime histories are handled by
+%   saveParameterFlowSimulationCSVs.
 %
 %   SIMULATIONOUTPUT can be either:
 %       * a Simulink.SimulationOutput containing yout, or
@@ -166,13 +168,14 @@ function [indices, diagnosticIndices] = resolvePortIndices(yout)
         indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
     elseif count == 9
         indices = 1:9;
-    elseif count == 14
+    elseif count == 14 || count == 19
         indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
         diagnosticIndices = 8:14;
     else
         error('saveFilterSimulationCSVs:UnexpectedOutputCount', ...
-            ['Expected the seven- or fourteen-output Kalman layout, or ' ...
-             'the nine-output Parameter Flow layout. Found %d dataset ' ...
+            ['Expected the seven- or fourteen-output Kalman layout, the ' ...
+             'nine-output legacy Parameter Flow layout, or the nineteen-' ...
+             'output Parameter Flow layout. Found %d dataset ' ...
              'elements instead.'], count);
     end
 end
