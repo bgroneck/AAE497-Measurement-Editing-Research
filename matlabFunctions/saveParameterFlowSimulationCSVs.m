@@ -2,11 +2,12 @@ function files = saveParameterFlowSimulationCSVs( ...
         simulationOutput, outputFolder, filePrefix)
 %SAVEPARAMETERFLOWSIMULATIONCSVS Save Parameter Flow results and histories.
 %
-%   The first fourteen root outputs use the common filter CSV schema. The
-%   five remaining outputs are fixed-size pseudotime histories. Those
-%   histories are written in long form with one row per simulation update
-%   and pseudotime index. Rows containing the NaN non-update placeholders
-%   are omitted.
+%   The first fourteen root outputs use the common filter CSV schema. Ports
+%   15 through 19 are fixed-size pseudotime histories. Optional ports 20 and
+%   21 contain the position and velocity outlier flags and are saved by the
+%   common filter saver. Pseudotime histories are written in long form with
+%   one row per simulation update and pseudotime index. Rows containing the
+%   NaN non-update placeholders are omitted.
 
     arguments
         simulationOutput
@@ -16,10 +17,11 @@ function files = saveParameterFlowSimulationCSVs( ...
 
     yout = getOutputDataset(simulationOutput);
     outputCount = numElements(yout);
-    if outputCount ~= 19
+    if outputCount ~= 19 && outputCount ~= 21
         error('saveParameterFlowSimulationCSVs:UnexpectedOutputCount', ...
-            ['Expected the nineteen-output Parameter Flow layout. ' ...
-             'Found %d dataset elements instead.'], outputCount);
+            ['Expected the nineteen-output Parameter Flow layout or the ' ...
+             'twenty-one-output layout with outlier flags. Found %d ' ...
+             'dataset elements instead.'], outputCount);
     end
 
     % Reuse the common state and final-diagnostic schema for ports 1:14.

@@ -8,6 +8,7 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %       <filePrefix>_truth.csv
 %       <filePrefix>_noisy.csv
 %       <filePrefix>_filtered.csv
+%       <filePrefix>_outlier_flags.csv (when outlier flags are logged)
 %
 %   Every CSV contains:
 %
@@ -16,9 +17,13 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %   Acceleration columns are included only when that output exists. The
 %   seven-output Kalman model saves noisy acceleration but has no filtered
 %   or truth acceleration output. A fourteen-output Kalman model additionally
-%   saves the seven filter diagnostic outputs as separate CSV files. A
-%   nineteen-output Parameter Flow model uses the same first fourteen ports;
-%   its five pseudotime histories are handled by
+%   saves the seven filter diagnostic outputs as separate CSV files.
+%   Nineteen- and twenty-one-output models may be either the Parameter Flow
+%   layout, whose first fourteen ports retain the common filter outputs, or
+%   the Kalman outlier-generation layout, whose replacement noisy/truth
+%   signals are in ports 15 through 19. In the twenty-one-output layouts,
+%   ports 20 and 21 contain the position and velocity outlier flags.
+%   Parameter Flow pseudotime histories are handled by
 %   saveParameterFlowSimulationCSVs.
 %
 %   SIMULATIONOUTPUT can be either:
@@ -27,10 +32,13 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
 %
 %   Seven-port Kalman order: filtered position, filtered velocity, noisy
 %   position, noisy velocity, truth position, truth velocity, noisy
-%   acceleration. The nine-port Parameter Flow order is filtered position,
-%   filtered velocity, filtered acceleration, noisy position, noisy
-%   velocity, noisy acceleration, truth position, truth velocity, truth
-%   acceleration.
+%   acceleration. The nineteen-port Kalman outlier layout keeps filtered
+%   position/velocity in ports 1 and 2, diagnostics in ports 8 through 14,
+%   then noisy position/velocity, truth position/velocity, and noisy
+%   acceleration in ports 15 through 19. The nine-port Parameter Flow order
+%   is filtered position, filtered velocity, filtered acceleration, noisy
+%   position, noisy velocity, noisy acceleration, truth position, truth
+%   velocity, truth acceleration.
 %
 %   Example, after running a model with workspace output SIMOUT:
 %
@@ -44,7 +52,8 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
     end
 
     yout = getOutputDataset(simulationOutput);
-    [portIndices, diagnosticIndices] = resolvePortIndices(yout);
+    [portIndices, diagnosticIndices, outlierIndices] = ...
+        resolvePortIndices(yout);
 
     filteredPosition = getVectorSignal(yout, portIndices(1), ...
         "filtered position");
@@ -133,6 +142,17 @@ function files = saveFilterSimulationCSVs(simulationOutput, outputFolder, filePr
             postFitResidual, "PostFitResidual"), ...
             files.postFitResidual);
     end
+
+    if any(outlierIndices)
+        positionOutlier = getNumericSignal(yout, outlierIndices(1), ...
+            "position outlier flag", 1);
+        velocityOutlier = getNumericSignal(yout, outlierIndices(2), ...
+            "velocity outlier flag", 1);
+        files.outlierFlags = fullfile(outputFolder, ...
+            filePrefix + "_outlier_flags.csv");
+        writetable(outlierFlagTable(positionOutlier, velocityOutlier), ...
+            files.outlierFlags);
+    end
 end
 
 function yout = getOutputDataset(simulationOutput)
@@ -161,22 +181,46 @@ function yout = getOutputDataset(simulationOutput)
          'Simulink.SimulationData.Dataset.']);
 end
 
-function [indices, diagnosticIndices] = resolvePortIndices(yout)
+function [indices, diagnosticIndices, outlierIndices] = ...
+        resolvePortIndices(yout)
     count = numElements(yout);
     diagnosticIndices = zeros(1, 7);
+    outlierIndices = zeros(1, 2);
     if count == 7
         indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
     elseif count == 9
         indices = 1:9;
-    elseif count == 14 || count == 19
+    elseif count == 14
         indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
         diagnosticIndices = 8:14;
+    elseif count == 19
+        diagnosticIndices = 8:14;
+        if getSignalWidth(yout, 3, "third root output") == 3
+            % Parameter Flow layout: common state signals remain first.
+            indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
+        else
+            % Kalman outlier layout: replacement noisy/truth signals were
+            % appended after the unchanged diagnostic outputs.
+            indices = [1, 2, 0, 15, 16, 19, 17, 18, 0];
+        end
+    elseif count == 21
+        diagnosticIndices = 8:14;
+        outlierIndices = 20:21;
+        if getSignalWidth(yout, 3, "third root output") == 3
+            % Parameter Flow layout with appended outlier flags.
+            indices = [1, 2, 0, 3, 4, 7, 5, 6, 0];
+        else
+            % Kalman outlier layout with replacement state signals.
+            indices = [1, 2, 0, 15, 16, 19, 17, 18, 0];
+        end
     else
         error('saveFilterSimulationCSVs:UnexpectedOutputCount', ...
             ['Expected the seven- or fourteen-output Kalman layout, the ' ...
+             'nineteen- or twenty-one-output Kalman outlier layout, the ' ...
              'nine-output legacy Parameter Flow layout, or the nineteen-' ...
-             'output Parameter Flow layout. Found %d dataset ' ...
-             'elements instead.'], count);
+             'or twenty-one-output Parameter Flow layout. Found %d ' ...
+             'dataset elements instead.'], ...
+            count);
     end
 end
 
@@ -215,13 +259,18 @@ function signal = getNumericSignal(yout, index, description, expectedWidth)
     end
 
     data = orientSamplesByRow(data, numel(time), description);
-    if size(data, 2) ~= expectedWidth
+    if ~isempty(expectedWidth) && size(data, 2) ~= expectedWidth
         error('saveFilterSimulationCSVs:WrongSignalWidth', ...
             '%s has %d components; expected %d.', ...
             description, size(data, 2), expectedWidth);
     end
 
     signal = struct('time', time, 'data', double(data));
+end
+
+function width = getSignalWidth(yout, index, description)
+    signal = getNumericSignal(yout, index, description, []);
+    width = size(signal.data, 2);
 end
 
 function data = orientSamplesByRow(data, sampleCount, description)
@@ -268,6 +317,16 @@ end
 function outputTable = scalarDiagnosticTable(signal, variableName)
     outputTable = table(signal.time, logical(signal.data(:,1)), ...
         'VariableNames', {'Time_s', char(variableName)});
+end
+
+function outputTable = outlierFlagTable(positionOutlier, velocityOutlier)
+    requireMatchingTime(positionOutlier.time, velocityOutlier.time, ...
+        "position outlier flag", "velocity outlier flag");
+    outputTable = table(positionOutlier.time, ...
+        logical(positionOutlier.data(:,1)), ...
+        logical(velocityOutlier.data(:,1)), ...
+        'VariableNames', ...
+        {'Time_s', 'PositionOutlier', 'VelocityOutlier'});
 end
 
 function outputTable = stateVectorDiagnosticTable(signal, prefix)
