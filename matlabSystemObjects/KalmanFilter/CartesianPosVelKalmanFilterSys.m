@@ -19,11 +19,14 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         TimeStep = 1
         
         % # of steps without outlier rejection, prevents incorrect init.
-        OutlierRejectionDelay = 5
+        OutlierRejectionDelay = 10
+        
+        % Outlier Cutoff Chi2 values
+        Chi2Bound = 12.838
 
         % Standard deviations for position, velocity, and acceleration.
         MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
-        ProcNoiseSD = [ .5, .5, .5, 1, 1, 1]
+        ProcNoiseSD = [ .5, .5, .5, 1.5, 1.5, 1.5]
 
         % Initial filter values. Empty covariance properties are derived
         % from the corresponding standard-deviation vectors during setup.
@@ -159,8 +162,8 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                         (obj.InnovationCovar(4:6, 4:6) \ obj.Innovation(4:6));
 
                     if obj.MeasurementCount > obj.OutlierRejectionDelay
-                        posOutBool = (smdPos > 16.229);
-                        velOutBool = (smdVel > 16.229);
+                        posOutBool = (smdPos > obj.Chi2Bound);
+                        velOutBool = (smdVel > obj.Chi2Bound);
                     else
                         posOutBool = false;
                         velOutBool = false;
