@@ -17,6 +17,9 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
     properties (Nontunable)
         % Sample interval used by the state-transition model.
         TimeStep = 1
+        
+        % # of steps without outlier rejection, prevents incorrect init.
+        OutlierRejectionDelay = 5
 
         % Standard deviations for position, velocity, and acceleration.
         MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
@@ -50,6 +53,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
         InnovationCovar
         Gain
         PostFitResidual
+        MeasurementCount
     end
 
     properties (Access = private)
@@ -138,7 +142,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
 
                 if obj.MeasUpdateBool
                     measurement = observation(:);
-
+                    obj.MeasurementCount = obj.MeasurementCount + 1;
                     % Compute the innovation and optimal Kalman gain. Matrix
                     % right-division avoids explicitly inverting the innovation
                     % covariance.
@@ -147,21 +151,136 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                     obj.InnovationCovar = obj.MeasModel * ...
                         predictedCovar * obj.MeasModel' + ...
                         obj.MeasurementNoiseCovar;
-                    obj.Gain = (predictedCovar * obj.MeasModel') / ...
-                        obj.InnovationCovar;
+                    
+                    smdPos = obj.Innovation(1:3)' * ...
+                        (obj.InnovationCovar(1:3, 1:3) \ obj.Innovation(1:3));
 
-                    % Correct the state and use the Joseph covariance update to
-                    % preserve symmetry and positive semidefiniteness.
-                    obj.State = predictedState + obj.Gain * obj.Innovation;
-                    correction = eye(6) - ...
-                        obj.Gain * obj.MeasModel;
-                    obj.StateCovar = correction * predictedCovar * ...
-                        correction' + obj.Gain * ...
-                        obj.MeasurementNoiseCovar * obj.Gain';
-                    obj.StateCovar = 0.5 * ...
-                        (obj.StateCovar + obj.StateCovar');
-                    obj.PostFitResidual = measurement - ...
-                        obj.MeasModel * obj.State;
+                    smdVel = obj.Innovation(4:6)' * ...
+                        (obj.InnovationCovar(4:6, 4:6) \ obj.Innovation(4:6));
+
+                    if obj.MeasurementCount > obj.OutlierRejectionDelay
+                        posOutBool = (smdPos > 16.229);
+                        velOutBool = (smdVel > 16.229);
+                    else
+                        posOutBool = false;
+                        velOutBool = false;
+                    end
+
+                    %% No Outliers
+                    if ((~posOutBool) && (~velOutBool))
+                      
+                        obj.Gain = (predictedCovar * obj.MeasModel') / ...
+                            obj.InnovationCovar;
+    
+                        % Correct the state and use the Joseph covariance update to
+                        % preserve symmetry and positive semidefiniteness.
+                        obj.State = predictedState + obj.Gain * obj.Innovation;
+                        correction = eye(6) - ...
+                            obj.Gain * obj.MeasModel;
+                        obj.StateCovar = correction * predictedCovar * ...
+                            correction' + obj.Gain * ...
+                            obj.MeasurementNoiseCovar * obj.Gain';
+                        obj.StateCovar = 0.5 * ...
+                            (obj.StateCovar + obj.StateCovar');
+                        obj.PostFitResidual = measurement - ...
+                            obj.MeasModel * obj.State;
+                    
+                    %% Position Outlier
+                    elseif ((posOutBool) && (~velOutBool))
+                    
+                        measurementVel = measurement(4:6);
+                        MeasModelVel = obj.MeasModel(4:6, :);
+                        MeasurementNoiseCovarVel = obj.MeasurementNoiseCovar(4:6, 4:6);
+    
+                        InnovationVel = measurementVel - ...
+                            MeasModelVel * predictedState;
+                        InnovationCovarVel = MeasModelVel * ...
+                            predictedCovar * MeasModelVel' + ...
+                            MeasurementNoiseCovarVel;
+    
+                        GainVel = (predictedCovar * MeasModelVel') / ...
+                        InnovationCovarVel;
+    
+                        % Correct the state and use the Joseph covariance update to
+                        % preserve symmetry and positive semidefiniteness.
+                        obj.State = predictedState + GainVel * InnovationVel;
+                        correction = eye(6) - ...
+                            GainVel * MeasModelVel;
+                        obj.StateCovar = correction * predictedCovar * ...
+                            correction' + GainVel * ...
+                            MeasurementNoiseCovarVel * GainVel';
+                        obj.StateCovar = 0.5 * ...
+                            (obj.StateCovar + obj.StateCovar');
+                        PostFitResidualVel = measurementVel - ...
+                            MeasModelVel * obj.State;
+                        
+                        % Removed to avoid overwriting innovation used to
+                        % reject measurements
+                        % obj.Innovation = zeros(6,1);
+                        % obj.Innovation(4:6) = InnovationVel;
+                        % 
+                        % obj.InnovationCovar = zeros(6,6);
+                        % obj.InnovationCovar(4:6,4:6) = InnovationCovarVel;
+                        
+                        obj.Gain = zeros(6,6);
+                        obj.Gain(:,4:6) = GainVel;
+                        
+                        obj.PostFitResidual = zeros(6,1);
+                        obj.PostFitResidual(4:6) = PostFitResidualVel;
+
+                    %% Velocity Outlier
+                    elseif ((~posOutBool) && (velOutBool))
+                    
+                        measurementPos = measurement(1:3);
+                        MeasModelPos = obj.MeasModel(1:3, :);
+                        MeasurementNoiseCovarPos = obj.MeasurementNoiseCovar(1:3, 1:3);
+    
+                        InnovationPos = measurementPos - ...
+                            MeasModelPos * predictedState;
+                        InnovationCovarPos = MeasModelPos * ...
+                            predictedCovar * MeasModelPos' + ...
+                            MeasurementNoiseCovarPos;
+    
+                        GainPos = (predictedCovar * MeasModelPos') / ...
+                        InnovationCovarPos;
+    
+                        % Correct the state and use the Joseph covariance update to
+                        % preserve symmetry and positive semidefiniteness.
+                        obj.State = predictedState + GainPos * InnovationPos;
+                        correction = eye(6) - ...
+                            GainPos * MeasModelPos;
+                        obj.StateCovar = correction * predictedCovar * ...
+                            correction' + GainPos * ...
+                            MeasurementNoiseCovarPos * GainPos';
+                        obj.StateCovar = 0.5 * ...
+                            (obj.StateCovar + obj.StateCovar');
+                        PostFitResidualPos = measurementPos - ...
+                            MeasModelPos * obj.State;
+
+                        % Removed to avoid overwriting innovation used to
+                        % reject measurements
+                        % obj.Innovation = zeros(6,1);
+                        % obj.Innovation(1:3) = InnovationPos;
+                        % 
+                        % obj.InnovationCovar = zeros(6,6);
+                        % obj.InnovationCovar(1:3,1:3) = InnovationCovarPos;
+                        
+                        obj.Gain = zeros(6,6);
+                        obj.Gain(:,1:3) = GainPos;
+                        
+                        obj.PostFitResidual = zeros(6,1);
+                        obj.PostFitResidual(1:3) = PostFitResidualPos;
+                    else
+                        obj.State = predictedState;
+                        obj.StateCovar = 0.5 * ...
+                            (predictedCovar + predictedCovar');
+                        % Innovation that results in rejected Pos and Vel
+                        % is kept for documentation
+                        % obj.Innovation = zeros(6, 1);
+                        % obj.InnovationCovar = zeros(6);
+                        obj.Gain = zeros(6);
+                        obj.PostFitResidual = zeros(6, 1);
+                    end
                 else
                     obj.State = predictedState;
                     obj.StateCovar = 0.5 * ...
@@ -195,6 +314,7 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
             obj.PostFitResidual = zeros(6,1);
             obj.MeasUpdateBool = true;
             obj.HasInitialMeasurement = false;
+            obj.MeasurementCount = 0;
         end
         
         % function validatePropertiesImpl(obj)
@@ -351,6 +471,10 @@ classdef CartesianPosVelKalmanFilterSys < matlab.System
                 case 'HasInitialMeasurement'
                     sz = [1 1];     
                     dt = 'boolean';    
+                    cp = false;
+                case 'MeasurementCount'
+                    sz = [1 1];
+                    dt = 'double';
                     cp = false;
             end
         end
