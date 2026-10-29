@@ -77,9 +77,9 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
     filterBlock = model + "/CartesianPosVelKalmanFilterSys";
     rejectionDelay = resolveNumericBlockParameter( ...
         filterBlock, 'OutlierRejectionDelay', 0);
-    % The direct initialization update occurs before MeasurementCount is
-    % incremented, so gating begins after this many total update epochs.
-    ungatedUpdateCount = rejectionDelay + 1;
+% Initialization counts as the first measurement update.
+% It is always accepted, even when rejectionDelay is zero.
+ungatedUpdateCount = max(1, rejectionDelay);
 
     useFastRestart = options.UseFastRestart;
     if useFastRestart

@@ -16,10 +16,16 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         % Sample interval used by the state-transition model.
         TimeStep = 1
         PseudoTimeSteps = 10
+        
+        % # of steps without outlier rejection, prevents incorrect init.
+        OutlierRejectionDelay = 10
+
+        % Outlier Cutoff Chi2 values
+        Chi2Bound = 16.266
 
         % Standard deviations for position, velocity, and acceleration.
         MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
-        ProcNoiseSD = [ .5, .5, .5, 1, 1, 1]
+        ProcNoiseSD = [0.25, 0.25, 0.25, 1.5, 1.5, 1.5]
 
         % Initial filter values. Empty covariance properties are derived
         % from the corresponding standard-deviation vectors during setup.
@@ -49,6 +55,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         InnovationCovar
         Gain
         PostFitResidual
+        MeasurementCount
     end
 
     properties (Access = private)
@@ -118,6 +125,14 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 pseudoInnovCovarOut, pseudoGainOut, pseudoStateCovar] ...
                 = stepImpl(obj, gravAccVec, observation, observeBool)
             obj.MeasUpdateBool = observeBool;
+            
+            n = obj.PseudoTimeSteps + 1;
+
+            pseudoTimeStepOut = nan(1, n);
+            pseudoState = nan(6, n);
+            pseudoInnovCovarOut = nan(6, 6, n);
+            pseudoGainOut = nan(6, 6, n);
+            pseudoStateCovar = nan(6, 6, n);
 
             % Use the first valid measurement as the initial estimate. This
             % avoids propagating the placeholder InitialState before the
@@ -131,98 +146,279 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 obj.Gain = eye(6);
                 obj.PostFitResidual = zeros(6, 1);
                 obj.HasInitialMeasurement = true;
-
-                
-                
-            end
-
-            % Predict the state and covariance.
-            predictedState = obj.statePropagation(obj.State, gravAccVec);
-            predictedCovar = obj.ProcModel * obj.StateCovar * ...
+                obj.MeasurementCount = 1;
+            elseif obj.HasInitialMeasurement
+                % Predict the state and covariance.
+                predictedState = obj.statePropagation(obj.State, gravAccVec);
+                predictedCovar = obj.ProcModel * obj.StateCovar * ...
                 obj.ProcModel' + obj.ProcessNoiseCovar;
-
-            % Initialize Pseudotime variables
-            pseudoTimeStepOut = (0:obj.PseudoTimeSteps) / ...
-                obj.PseudoTimeSteps;
-            pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
-            pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
-            pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
-            pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
-
-            if obj.MeasUpdateBool
-                measurement = observation(:);
-                obj.Innovation = measurement - obj.State;
-                % Step 2: Initialize update for PseudoTime=0
-                pseudoTime = 0;
-
-                % Step 2.1: Calculate Mean, Covariance, Meas Noise
-                pseudoTimeDelta = 1/obj.PseudoTimeSteps;
+            
                 obj.State = predictedState;
-                obj.StateCovar = predictedCovar;
-                pseudoMeasCovar = obj.MeasurementNoiseCovar / pseudoTimeDelta;
+                obj.StateCovar = predictedCovar;   
                 
-                % Step 2.2: Initialize Psuedotime output variables 
-                
-                pseudoTimeStepOut(:, 1) = pseudoTime;
-                pseudoState(:, 1) = obj.State;
-                pseudoInnovCovarOut(:, :, 1) = zeros(6,6);
-                pseudoGainOut(:, :, 1) = zeros(6,6);
-                pseudoStateCovar(:, :, 1) = obj.StateCovar;
 
-                % Step 3: Pseudotime Recursion
-                for i=1:obj.PseudoTimeSteps
-                    pseudoTime = i * pseudoTimeDelta;
-                
-                    % Step 3.1: Calculate Innovation Covar
-                    pseudoInnovCovar = obj.StateCovar + pseudoMeasCovar;
+                % Initialize Pseudotime variables
+                pseudoTimeStepOut = (0:obj.PseudoTimeSteps) / ...
+                    obj.PseudoTimeSteps;
     
-                    % Step 3.2: Calculate Gain
-                    pseudoGain = obj.StateCovar/pseudoInnovCovar;
+                if obj.MeasUpdateBool
+                    measurement = observation(:);
+                    obj.MeasurementCount = obj.MeasurementCount + 1;
+    
+                    obj.Innovation = measurement - ...
+                        obj.MeasModel * obj.State;
+                    obj.InnovationCovar = obj.MeasModel * ...
+                            obj.StateCovar * obj.MeasModel' + ...
+                            obj.MeasurementNoiseCovar;
+                    
+                    smdPos = obj.Innovation(1:3)' * ...
+                        (obj.InnovationCovar(1:3, 1:3) \ obj.Innovation(1:3));
+    
+                    smdVel = obj.Innovation(4:6)' * ...
+                        (obj.InnovationCovar(4:6, 4:6) \ obj.Innovation(4:6));
+    
+                    if obj.MeasurementCount > obj.OutlierRejectionDelay
+                        posOutBool = (smdPos > obj.Chi2Bound);
+                        velOutBool = (smdVel > obj.Chi2Bound);
+                    else
+                        posOutBool = false;
+                        velOutBool = false;
+                    end
+                    
+                    % Step 2: Initialize update for PseudoTime=0
+                    pseudoTime = 0;
+                    
+                    % Step 2.1: Calculate Mean, Covariance, Meas Noise
+                    pseudoTimeDelta = 1/obj.PseudoTimeSteps;
+                    obj.State = predictedState;
+                    obj.StateCovar = predictedCovar;
+                    
+    
+                    %% No Outliers
+                    if ((~posOutBool) && (~velOutBool))
+                        
+                        pseudoMeasCovar = obj.MeasurementNoiseCovar / pseudoTimeDelta;
+    
+                        %Initialize PseudoTime Tracking Variables
+                        pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
+                        pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        
+                        % Step 2.2: Initialize Psuedotime output variables 
+                        pseudoTimeStepOut(:, 1) = pseudoTime;
+                        pseudoState(:, 1) = obj.State;
+                        pseudoInnovCovarOut(:, :, 1) = zeros(6,6);
+                        pseudoGainOut(:, :, 1) = zeros(6,6);
+                        pseudoStateCovar(:, :, 1) = obj.StateCovar;
         
-                    % Step 3.3: Calculate Innovation
-                    obj.Innovation = measurement - obj.State;
-    
-                    % Step 3.4: Calculate Posteriori State
-                    obj.State = obj.State + pseudoGain * obj.Innovation;
-    
-                    % Step 3.5: Calculate Posteriori Covariance
-                    obj.StateCovar = obj.StateCovar - pseudoGain * ...
-                        obj.StateCovar * pseudoGain' - pseudoGain * ...
-                        pseudoMeasCovar * pseudoGain';
-    
-                    obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
-
-                    % Step 3.6 Save variables to outputs
-
-                    pseudoTimeStepOut(:, i+1) = pseudoTime;
-                    pseudoState(:, i+1) = obj.State;
-                    pseudoInnovCovarOut(:, :, i+1) = pseudoInnovCovar;
-                    pseudoGainOut(:, :, i+1) = pseudoGain;
-                    pseudoStateCovar(:, :, i+1) = obj.StateCovar; 
-
-                end
-                % Step 4: Finish Measurement Update
-                obj.InnovationCovar = pseudoInnovCovar;
-                obj.Gain = pseudoGain;
-                obj.PostFitResidual = measurement - ...
-                    obj.MeasModel * obj.State;
-
-            else
-                obj.State = predictedState;
-                obj.StateCovar = 0.5 * ...
-                    (predictedCovar + predictedCovar');
-                %obj.Innovation = zeros(9, 1);
-                %obj.InnovationCovar = zeros(9);
-                %obj.Gain = zeros(9);
-                %obj.PostFitResidual = zeros(9, 1);
+                        % Step 3: Pseudotime Recursion
+                        for i=1:obj.PseudoTimeSteps
+                            pseudoTime = i * pseudoTimeDelta;
+                        
+                            % Step 3.1 & 3.2: Calculate Innovation Covar & Calculate Gain
+                            % Equation 11b from Adap. Bay. Infr. paper
+                            pseudoInnovCovar = obj.StateCovar() + pseudoMeasCovar;
+                            pseudoGain = obj.StateCovar/pseudoInnovCovar;
                 
-                pseudoTimeStepOut(:, :) = NaN;
-                pseudoState(:, :) = NaN;
-                pseudoInnovCovarOut(:, :, :) = NaN;
-                pseudoGainOut(:, :, :) = NaN;
-                pseudoStateCovar(:, :, :) = NaN;
+                            % Step 3.3 & Step 3.4: Calculate Innovation & Posteriori State
+                            % Equation 10b from DeMars 2025 Adapt. Bay. Infr. 
+                            pseudoInnovation = measurement - obj.MeasModel*obj.State;
+                            obj.State = obj.State + pseudoGain * pseudoInnovation;
+            
+                            % Step 3.5: Calculate Posteriori Covariance
+                            % Equation 10c from DeMars 2025 Adapt. Bay. Infr.
+                            obj.StateCovar = obj.StateCovar - pseudoGain * ...
+                                obj.StateCovar * pseudoGain' - pseudoGain * ...
+                                pseudoMeasCovar * pseudoGain';
+            
+                            obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
+        
+                            % Step 3.6 Save variables to outputs
+        
+                            pseudoTimeStepOut(:, i+1) = pseudoTime;
+                            pseudoState(:, i+1) = obj.State;
+                            pseudoInnovCovarOut(:, :, i+1) = pseudoInnovCovar;
+                            pseudoGainOut(:, :, i+1) = pseudoGain;
+                            pseudoStateCovar(:, :, i+1) = obj.StateCovar; 
+        
+                        end
+                        % Step 4: Finish Measurement Update
+                        % obj.InnovationCovar = pseudoInnovCovar;
+                        obj.Gain = pseudoGain;
+                        obj.PostFitResidual = measurement - ...
+                            obj.MeasModel * obj.State;
+    
+                    %% Position Outlier
+                    
+                    elseif ((posOutBool) && (~velOutBool))
+                        
+                        measurementVel = measurement(4:6);
+                        MeasModelVel = obj.MeasModel(4:6, :);
+                        MeasurementNoiseCovarVel = obj.MeasurementNoiseCovar(4:6, 4:6);
+                        
+                        pseudoMeasCovar = MeasurementNoiseCovarVel / pseudoTimeDelta;
+                        
+                        pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
+                        pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+    
+                        % Step 2.2: Initialize Psuedotime output variables 
+                        
+                        pseudoTimeStepOut(:, 1) = pseudoTime;
+                        pseudoState(:, 1) = obj.State;
+                        pseudoInnovCovarOut(:, :, 1) = zeros(6,6);
+                        pseudoGainOut(:, :, 1) = zeros(6,6);
+                        pseudoStateCovar(:, :, 1) = obj.StateCovar;
+        
+                        % Step 3: Pseudotime Recursion
+                        for i=1:obj.PseudoTimeSteps
+                            pseudoTime = i * pseudoTimeDelta;
+                        
+                            % Step 3.1 & 3.2: Calculate Innovation Covar & Gain
+                            % Equation 11b from DeMars 2025 Adapt. Bay. Infr.
+                            pseudoInnovCovar = MeasModelVel * obj.StateCovar() *...
+                               MeasModelVel' + pseudoMeasCovar;
+                            pseudoGain = (obj.StateCovar*MeasModelVel')/pseudoInnovCovar;
+                
+                            % Step 3.3 & Step 3.4: Calculate Innovation & Posteriori State
+                            % Equation 10b from DeMars 2025 Adapt. Bay. Infr. 
+                            innovationVel = measurementVel - MeasModelVel*obj.State;
+                            obj.State = obj.State + pseudoGain * innovationVel;
+            
+                            % Step 3.5: Calculate Posteriori Covariance
+                            % Equation 10c from DeMars 2025 Adapt. Bay. Infr.
+                            obj.StateCovar = obj.StateCovar - (pseudoGain * (MeasModelVel...
+                                * obj.StateCovar *  MeasModelVel') * pseudoGain')...
+                                - pseudoGain * pseudoMeasCovar * pseudoGain';
+            
+                            obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
+        
+                            % Step 3.6 Save variables to outputs
+        
+                            pseudoTimeStepOut(:, i+1) = pseudoTime;
+                            pseudoState(:, i+1) = obj.State;
+                            pseudoInnovCovarOut(4:6, 4:6, i+1) = pseudoInnovCovar;
+                            pseudoGainOut(:, 4:6, i+1) = pseudoGain;
+                            pseudoStateCovar(:, :, i+1) = obj.StateCovar; 
+        
+                        end
+                        % Step 4: Finish Measurement Update
+                        obj.Gain = zeros(6,6);
+                        obj.Gain(:,4:6) = pseudoGain;
+                        
+                        PostFitResidualVel = measurementVel - ...
+                                MeasModelVel * obj.State;
+                        obj.PostFitResidual = zeros(6,1);
+                        obj.PostFitResidual(4:6) = PostFitResidualVel;
+    
+                        %obj.InnovationCovar = pseudoInnovCovar;
+                    
+    
+                    %% Velocity Outlier
+                    elseif ((~posOutBool) && (velOutBool))
+                        
+                        measurementPos = measurement(1:3);
+                        MeasModelPos = obj.MeasModel(1:3, :);
+                        MeasurementNoiseCovarPos = obj.MeasurementNoiseCovar(1:3, 1:3);
+                        
+                        pseudoMeasCovar = MeasurementNoiseCovarPos / pseudoTimeDelta;
+                        
+                        pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
+                        pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+    
+                        % Step 2.2: Initialize Psuedotime output variables 
+                        
+                        pseudoTimeStepOut(:, 1) = pseudoTime;
+                        pseudoState(:, 1) = obj.State;
+                        pseudoInnovCovarOut(:, :, 1) = zeros(6,6);
+                        pseudoGainOut(:, :, 1) = zeros(6,6);
+                        pseudoStateCovar(:, :, 1) = obj.StateCovar;
+        
+                        % Step 3: Pseudotime Recursion
+                        for i=1:obj.PseudoTimeSteps
+                            pseudoTime = i * pseudoTimeDelta;
+                        
+                            % Step 3.1 & 3.2: Calculate Innovation Covar & Gain
+                            % Equation 11b from DeMars 2025 Adapt. Bay. Infr.
+                            pseudoInnovCovar = MeasModelPos * obj.StateCovar() *...
+                               MeasModelPos' + pseudoMeasCovar;
+                            pseudoGain = (obj.StateCovar*MeasModelPos')/pseudoInnovCovar;
+                
+                            % Step 3.3 & Step 3.4: Calculate Innovation & Posteriori State
+                            % Equation 10b from DeMars 2025 Adapt. Bay. Infr. 
+                            innovationVel = measurementPos - MeasModelPos*obj.State;
+                            obj.State = obj.State + pseudoGain * innovationVel;
+            
+                            % Step 3.5: Calculate Posteriori Covariance
+                            % Equation 10c from DeMars 2025 Adapt. Bay. Infr.
+                            obj.StateCovar = obj.StateCovar - (pseudoGain * (MeasModelPos...
+                                * obj.StateCovar *  MeasModelPos') * pseudoGain')...
+                                - pseudoGain * pseudoMeasCovar * pseudoGain';
+            
+                            obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
+        
+                            % Step 3.6 Save variables to outputs
+        
+                            pseudoTimeStepOut(:, i+1) = pseudoTime;
+                            pseudoState(:, i+1) = obj.State;
+                            pseudoInnovCovarOut(1:3, 1:3, i+1) = pseudoInnovCovar;
+                            pseudoGainOut(:, 1:3, i+1) = pseudoGain;
+                            pseudoStateCovar(:, :, i+1) = obj.StateCovar; 
+        
+                        end
+                        % Step 4: Finish Measurement Update
+                        obj.Gain = zeros(6,6);
+                        obj.Gain(:,1:3) = pseudoGain;
+                        
+                        PostFitResidualVel = measurementPos - ...
+                                MeasModelPos * obj.State;
+                        obj.PostFitResidual = zeros(6,1);
+                        obj.PostFitResidual(1:3) = PostFitResidualVel;
+    
+                        %obj.InnovationCovar = pseudoInnovCovar;
+    
+    
+                    else
+                        obj.State = predictedState;
+                        obj.StateCovar = 0.5 * ...
+                            (predictedCovar + predictedCovar');
+                        %obj.Innovation = zeros(9, 1);
+                        %obj.InnovationCovar = zeros(9);
+                        obj.Gain = zeros(6,6);
+                        obj.PostFitResidual = nan(6, 1);
+                        
+                        %Initialize PseudoTime Tracking Variables
+                        pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
+                        pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+    
+                        pseudoTimeStepOut(:, :) = NaN;
+                        pseudoState(:, :) = NaN;
+                        pseudoInnovCovarOut(:, :, :) = NaN;
+                        pseudoGainOut(:, :, :) = NaN;
+                        pseudoStateCovar(:, :, :) = NaN;
+                    end
+                else
+                        %Initialize PseudoTime Tracking Variables
+                        pseudoState = zeros(6, (obj.PseudoTimeSteps + 1));
+                        pseudoInnovCovarOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoGainOut = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+                        pseudoStateCovar = zeros(6, 6, (obj.PseudoTimeSteps + 1));
+    
+                        pseudoTimeStepOut(:, :) = NaN;
+                        pseudoState(:, :) = NaN;
+                        pseudoInnovCovarOut(:, :, :) = NaN;
+                        pseudoGainOut(:, :, :) = NaN;
+                        pseudoStateCovar(:, :, :) = NaN;
 
-
+                        obj.Gain = zeros(6,6);
+                        obj.PostFitResidual = nan(6,1);
+                end
             end
 
             % Publish the state estimate and diagnostic discrete states on
@@ -247,6 +443,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
             obj.PostFitResidual = zeros(6,1);
             obj.MeasUpdateBool = true;
             obj.HasInitialMeasurement = false;
+            obj.MeasurementCount = 0;
         end
         
         % function validatePropertiesImpl(obj)
@@ -433,6 +630,10 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                 case 'HasInitialMeasurement'
                     sz = [1 1];     
                     dt = 'boolean';    
+                    cp = false;
+                case 'MeasurementCount'
+                    sz = [1 1];
+                    dt = 'double';
                     cp = false;
             end
         end
