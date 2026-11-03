@@ -27,12 +27,13 @@ xmlFileName = "leoOrbits.xml";
 %% Resolve project paths
 
 scriptPath = string(mfilename("fullpath"));
-repositoryRoot = string(fileparts(scriptPath));
+orbitFolder = string(fileparts(scriptPath));
+repositoryRoot = fileparts(orbitFolder);
 functionsFolder = fullfile(repositoryRoot, "matlabFunctions");
-xmlFile = fullfile(repositoryRoot, "tleFiles", "xmlFiles", ...
+xmlFile = fullfile(orbitFolder, "tleFiles", "xmlFiles", ...
     xmlFileName);
 [~, outputBaseName] = fileparts(xmlFileName);
-outputFileName = fullfile(repositoryRoot, "tleFiles", ...
+outputFileName = fullfile(orbitFolder, "tleFiles", ...
     "propagatedOrbits", outputBaseName + "_propagated.csv");
 
 if ~isfile(xmlFile)

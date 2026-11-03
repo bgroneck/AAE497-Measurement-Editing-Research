@@ -60,8 +60,13 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
     folderCleanup = onCleanup(@() cd(originalFolder));
     cd(modelFolder);
 
+    modelWasLoaded = bdIsLoaded(model);
     load_system(model);
-    modelCleanup = onCleanup(@() close_system(model, 0));
+    % Only close models owned by this invocation. An existing model may
+    % contain unsaved edits that must survive success or error cleanup.
+    if ~modelWasLoaded
+        modelCleanup = onCleanup(@() close_system(model, 0));
+    end
 
     randomBlocks = [ ...
         find_system(model, 'LookUnderMasks', 'all', ...
