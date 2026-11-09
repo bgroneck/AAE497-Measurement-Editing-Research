@@ -47,7 +47,8 @@ if ~isfolder(functionsFolder)
         functionsFolder);
 end
 
-addpath(functionsFolder);
+addpath(repositoryRoot);
+setupFilteringPaths();
 if isempty(which("PropagateOmmXml"))
     error("GenerateAllOrbitsData:FunctionNotFound", ...
         "MATLAB could not find PropagateOmmXml.m.");

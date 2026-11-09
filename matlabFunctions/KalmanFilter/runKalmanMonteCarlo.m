@@ -49,11 +49,11 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
 
     model = "cartesianOrbitalKalmanFilterSystem";
     functionFolder = string(fileparts(mfilename('fullpath')));
-    repositoryFolder = fileparts(functionFolder);
+    repositoryFolder = fileparts(fileparts(functionFolder));
     modelFolder = fullfile(repositoryFolder, ...
         "matlabSystemObjects", "KalmanFilter");
     addpath(repositoryFolder);
-    addpath(functionFolder);
+    setupFilteringPaths();
     addpath(modelFolder);
 
     originalFolder = string(pwd);

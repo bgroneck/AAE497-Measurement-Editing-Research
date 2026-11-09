@@ -8,8 +8,7 @@ function analysis = analyzeParameterFlowFilterResults( ...
 %   measurement updates and across the complete run.
 
     if nargin < 1 || strlength(string(resultsFolder)) == 0
-        processingFolder = fileparts(mfilename('fullpath'));
-        bayesianFolder = fileparts(processingFolder);
+        bayesianFolder = fileparts(fileparts(fileparts(mfilename('fullpath'))));
         resultsFolder = fullfile(bayesianFolder, 'matlabSystemObjects', ...
             'ParameterFlowFilter', 'results');
     end
@@ -28,9 +27,9 @@ function analysis = analyzeParameterFlowFilterResults( ...
     validateattributes(saveFigures, {'logical'}, {'scalar'});
     figureVisible = validatestring(figureVisible, {'on', 'off'});
 
-    processingFolder = fileparts(mfilename('fullpath'));
-    bayesianFolder = fileparts(processingFolder);
-    addpath(fullfile(bayesianFolder, 'matlabFunctions'));
+    bayesianFolder = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+    addpath(bayesianFolder);
+    setupFilteringPaths();
 
     analysis = analyzeKalmanFilterResults( ...
         resultsFolder, filePrefix, saveFigures, figureVisible, ...

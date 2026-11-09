@@ -15,9 +15,10 @@ function analysis = analyzeFilterResults(saveFigures, figureVisible)
     validateattributes(saveFigures, {'logical'}, {'scalar'});
     figureVisible = validatestring(figureVisible, {'on', 'off'});
 
-    processingFolder = fileparts(mfilename('fullpath'));
-    bayesianFolder = fileparts(processingFolder);
-    addpath(fullfile(bayesianFolder, 'matlabFunctions'));
+    bayesianFolder = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+    processingFolder = fullfile(bayesianFolder, 'DataProcessing');
+    addpath(bayesianFolder);
+    setupFilteringPaths();
 
     kalmanFolder = fullfile(bayesianFolder, 'matlabSystemObjects', ...
         'KalmanFilter', 'results');
