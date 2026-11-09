@@ -24,8 +24,9 @@ classdef CartesianPosVelExtendedKalmanFilterSys < matlab.System
         % Outlier Cutoff Chi2 values
         Chi2Bound = 16.266
 
-        % Standard deviations for position, velocity, and acceleration.
+        % Standard deviations for range, azimuth, and elevation.
         MeasNoiseSD = [1000, 0.00014286, 0.00014286]
+        % Standard deviations for position and velocity.
         ProcNoiseSD = [0.25, 0.25, 0.25, 1.5, 1.5, 1.5]
 
         % Initial filter values. Empty covariance properties are derived
@@ -95,6 +96,8 @@ classdef CartesianPosVelExtendedKalmanFilterSys < matlab.System
         end
         
         function stateInMeasSpace = state2Meas(~, state)
+            % z = h(x)
+            
             x = state(1);
             y = state(2);
             z = state(3);
@@ -110,6 +113,8 @@ classdef CartesianPosVelExtendedKalmanFilterSys < matlab.System
         end
 
         function statePrior = statePropagation(obj, state)
+            % x_pre(k) = f(x_post(k-1)) 
+            
             dt = obj.TimeStep;
             mu = 3.986004418E14;
             rho = (state(1)^2 + state(2)^2 + state(3)^2)^0.5;

@@ -23,7 +23,7 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
         % Outlier Cutoff Chi2 values
         Chi2Bound = 16.266
 
-        % Standard deviations for position, velocity, and acceleration.
+        % Standard deviations for position and velocity.
         MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
         ProcNoiseSD = [0.25, 0.25, 0.25, 1.5, 1.5, 1.5]
 
@@ -94,8 +94,8 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
             obj.ProcessNoiseCovar = diag(obj.ProcNoiseSD.^2);
             obj.MeasurementNoiseCovar = diag(obj.MeasNoiseSD.^2);
 
-            obj.InitialInnovationCovar = diag(obj.ProcNoiseSD.^2);
-            obj.InitialCovar = diag(obj.MeasNoiseSD.^2);
+            obj.InitialInnovationCovar = diag(obj.MeasNoiseSD.^2);
+            obj.InitialCovar = diag(obj.ProcNoiseSD.^2);
             % % Resolve model and covariance defaults once before filtering.
             % obj.State(:) = obj.InitialState(:);
             % obj.StateCovar(:,:) = obj.InitialCovar;
@@ -215,22 +215,27 @@ classdef CartesianPosVelParameterFlowFilterSys < matlab.System
                         % Step 3: Pseudotime Recursion
                         for i=1:obj.PseudoTimeSteps
                             pseudoTime = i * pseudoTimeDelta;
+
+                            Pxx = obj.StateCovar;
+                            H = obj.MeasModel;
+                            
+                            Pxh = Pxx * H';
+                            Phh = H * Pxx * H';
                         
                             % Step 3.1 & 3.2: Calculate Innovation Covar & Calculate Gain
                             % Equation 11b from Adap. Bay. Infr. paper
-                            pseudoInnovCovar = obj.StateCovar() + pseudoMeasCovar;
-                            pseudoGain = obj.StateCovar/pseudoInnovCovar;
+                            pseudoInnovCovar = Phh + pseudoMeasCovar;
+                            pseudoGain = Pxh / pseudoInnovCovar;
                 
                             % Step 3.3 & Step 3.4: Calculate Innovation & Posteriori State
                             % Equation 10b from DeMars 2025 Adapt. Bay. Infr. 
-                            pseudoInnovation = measurement - obj.MeasModel*obj.State;
+                            pseudoInnovation = measurement - H * obj.State;
                             obj.State = obj.State + pseudoGain * pseudoInnovation;
             
                             % Step 3.5: Calculate Posteriori Covariance
                             % Equation 10c from DeMars 2025 Adapt. Bay. Infr.
-                            obj.StateCovar = obj.StateCovar - pseudoGain * ...
-                                obj.StateCovar * pseudoGain' - pseudoGain * ...
-                                pseudoMeasCovar * pseudoGain';
+                            obj.StateCovar = Pxx - pseudoGain * Phh * pseudoGain' ...
+                                - pseudoGain * pseudoMeasCovar * pseudoGain';
             
                             obj.StateCovar = (obj.StateCovar + obj.StateCovar') / 2;
         
