@@ -3,8 +3,20 @@ function data = loadLinearizedParameterFlowSimulationCSVs(folder, prefix, loadPs
 % loadPseudo=false also supports the identical standard EKF CSV schema.
 arguments
     folder (1,1) string
-    prefix (1,1) string = "cartesianOrbitalLPFFilterSystem"
+    prefix (1,1) string = ""
     loadPseudo (1,1) logical = true
+end
+if strlength(prefix) == 0
+    prefixes = ["cartesianOrbitalLPFFilterSystem", ...
+        "cartesianOrbitalExtendedKalmanFilterSystem"];
+    for variant = ["PriorInnovation","PostResidual"]
+        run = linearizedParameterFlowRun(variant);
+        prefixes(end+1) = run.Prefix; %#ok<AGROW>
+    end
+    found = prefixes(isfile(fullfile(folder, prefixes + "_truth.csv")));
+    assert(isscalar(found), 'LPF:PrefixRequired', ...
+        'Expected one known result prefix in %s. Specify the prefix explicitly.', folder);
+    prefix = found;
 end
 states = ["X_m","Y_m","Z_m","VX_mps","VY_mps","VZ_mps"];
 measurements = ["Range_m","Azimuth_rad","Elevation_rad"];

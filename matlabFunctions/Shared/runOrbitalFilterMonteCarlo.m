@@ -1,9 +1,8 @@
 function [summary, simOutputs, summaryFile, aggregateSummary, ...
         aggregateSummaryFile] = runOrbitalFilterMonteCarlo( ...
-        numberOfRuns, options, model, filterFolder, outputOffset, pseudoTimeSteps)
+        numberOfRuns, options, model, modelFolder, outputOffset, pseudoTimeSteps)
 % Shared Monte Carlo runner for the EKF and linearized parameter-flow models.
     repositoryFolder = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-    modelFolder = fullfile(repositoryFolder, "matlabSystemObjects", filterFolder);
 
     [rows, simOutputs] = runModel(numberOfRuns, options, model, ...
         modelFolder, outputOffset, pseudoTimeSteps);
@@ -12,23 +11,24 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
         options.MaxMeasurementFalseRejections);
 
     if options.PairedEKF
+        lpf = linearizedParameterFlowRun(options.LPFVariant);
         if outputOffset == 0
-            otherName = "LPF";
+            otherName = lpf.Name;
             primaryName = "EKF";
-            otherModel = "cartesianOrbitalLPFFilterSystem";
-            otherFolder = "LinearizedParameterFlowFilter";
+            otherModel = lpf.Prefix;
+            otherFolder = fileparts(lpf.Folder);
             otherOffset = 5;
             otherSteps = options.PseudoTimeSteps;
         else
             otherName = "EKF";
-            primaryName = "LPF";
+            primaryName = lpf.Name;
             otherModel = "cartesianOrbitalExtendedKalmanFilterSystem";
-            otherFolder = "ExtendedKalmanFilter";
+            otherFolder = fullfile(repositoryFolder, "matlabSystemObjects", "ExtendedKalmanFilter");
             otherOffset = 0;
             otherSteps = [];
         end
         [otherRows, otherOutputs] = runModel(numberOfRuns, options, otherModel, ...
-            fullfile(repositoryFolder, "matlabSystemObjects", otherFolder), ...
+            otherFolder, ...
             otherOffset, otherSteps);
         otherSummary = struct2table(otherRows);
         otherAggregate = aggregateRunStatistics(otherSummary, ...

@@ -8,8 +8,12 @@ groups = {'KalmanFilter','ExtendedKalmanFilter','ParameterFlowFilter', ...
 for index = 1:numel(groups)
     addpath(fullfile(repositoryRoot,'matlabFunctions',groups{index}));
 end
-for index = 1:4
+for index = 1:3
     addpath(fullfile(repositoryRoot,'matlabSystemObjects',groups{index}));
 end
 addpath(fullfile(repositoryRoot,'orbitGeneration'));
+for variant = ["PriorInnovation","PostResidual"]
+    run = linearizedParameterFlowRun(variant);
+    addpath(fileparts(run.Folder));
+end
 end

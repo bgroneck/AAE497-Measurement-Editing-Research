@@ -14,7 +14,7 @@ From the repository root in MATLAB:
 setupFilteringPaths
 ```
 
-This adds all five function folders, the four model/class folders, and orbit
+This adds all five function folders, the model and class folders, including both LPF variants, and orbit
 generation code. Results, caches, and templates are excluded. MATLAB adds
 only the specified folder when you call `addpath`. Run `setupFilteringPaths`
 to make the functions in the subfolders available.
@@ -32,7 +32,7 @@ and selects catalog number 5; that data must be available before simulation.
 | `matlabFunctions/KalmanFilter` | `runKalmanMonteCarlo`, `analyzeKalmanFilterResults` |
 | `matlabFunctions/ExtendedKalmanFilter` | `saveEKFSimulationCSVs`, `runEKFMonteCarlo`, `analyzeEKFFilterResults` |
 | `matlabFunctions/ParameterFlowFilter` | `loadParameterFlowSimulationCSVs`, `saveParameterFlowSimulationCSVs`, `analyzeParameterFlowFilterResults` |
-| `matlabFunctions/LinearizedParameterFlowFilter` | LPF loader, saver, analyzer, plotting helper, Monte Carlo runner and workflow test |
+| `matlabFunctions/LinearizedParameterFlowFilter` | Shared LPF loader, saver, analyzer, plotting helper, runner, workflow test, and variant lookup (`linearizedParameterFlowRun`) |
 | `matlabFunctions/Shared` | Multi-filter loading and export, comparisons, interpolation and statistics, the shared EKF/LPF Monte Carlo implementation, and orbit utilities |
 | `matlabFunctions/Templates` | Function template, excluded from runtime paths |
 | `matlabSystemObjects/<filter>` | System class, model, results CSVs and single-filter plots |
@@ -56,7 +56,12 @@ makes these dependencies available together.
 | `KalmanFilter` | `cartesianOrbitalKalmanFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
 | `ParameterFlowFilter` | `cartesianOrbitalParameterFlowFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
 | `ExtendedKalmanFilter` | `cartesianOrbitalExtendedKalmanFilterSystem` | Range/azimuth/elevation | 6×6 / 3×3 / 6×3 |
-| `LinearizedParameterFlowFilter` | `cartesianOrbitalLPFFilterSystem` | Range/azimuth/elevation | 6×6 / 3×3 / 6×3 |
+| `LinearizedParameterFlowFilter/PriorInnovationMeasEdit` | `cartesianOrbitalLPFPriorInnovationSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
+| `LinearizedParameterFlowFilter/PostResidualMeasEdit` | `cartesianOrbitalLPFPostResidualSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
+
+Each LPF variant has its own model and System object. Both currently use the
+same measurement-editing algorithm. The names identify where to develop each
+variant. Analysis, CSV export, and Monte Carlo code are shared.
 
 All current models estimate six Cartesian states. CSVs live in each model's
 `results` folder with `<model-name>_<suffix>.csv` filenames. Position/range
@@ -83,8 +88,9 @@ partial pseudotime gain, not a gain for the entire correction.
 
 ```matlab
 setupFilteringPaths
-folder = fullfile(pwd,"matlabSystemObjects","LinearizedParameterFlowFilter","results");
-prefix = "cartesianOrbitalLPFFilterSystem";
+lpf = linearizedParameterFlowRun("PriorInnovation");
+folder = lpf.Folder; % Run this model first to generate its CSVs.
+prefix = lpf.Prefix;
 d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
 a = analyzeLinearizedParameterFlowFilterResults(folder,prefix,true,"off");
 
@@ -96,6 +102,10 @@ pf = analyzeParameterFlowFilterResults();
 legacy = analyzeFilterResults(true,"off"); % Existing KF/PF comparison
 pair = analyzeEKFLinearizedParameterFlowResults(true);
 allFour = analyzeAllOrbitalFilterResults(true);
+postVsEKF = analyzeEKFLinearizedParameterFlowResults(false, "", "PostResidual");
+priorVsPost = compareOrbitalFilterResults([ ...
+    linearizedParameterFlowRun("PriorInnovation"), ...
+    linearizedParameterFlowRun("PostResidual")], "", false);
 ```
 
 Single-run figures and summaries go to `results/plots`. LPF writes
@@ -120,7 +130,7 @@ accuracy may still be displayed for unmatched runs.
 setupFilteringPaths
 [lpfRuns, lpfOutputs, lpfCSV, lpfAggregate, lpfAggregateCSV] = ...
     runLinearizedParameterFlowMonteCarlo(3, StopTime="600", ...
-        ShowSimulationManager=false);
+        LPFVariant="PostResidual", ShowSimulationManager=false);
 [ekfRuns, ekfOutputs, ekfCSV, ekfAggregate, ekfAggregateCSV] = ...
     runEKFMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
 kfRuns = runKalmanMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
@@ -141,6 +151,7 @@ path, aggregate table, and aggregate CSV path in that order. CSV filenames are
 | `SaveSummary` | `true` | Writes both CSVs. When false, both returned paths are empty strings. |
 | `ResultsFolder` | `""` | Writes to the requested filter's `results` folder unless a folder is supplied. |
 | `MaxMeasurementFalseRejections` | `10` | Sets the maximum false rejections for inclusion in the filtered aggregate cohort. |
+| `LPFVariant` | `"PriorInnovation"` | Selects the LPF model. Use `"PostResidual"` for the other variant. This also selects the LPF partner when running paired EKF. |
 | `PairedEKF` | `false` | Runs both filters with shared seeds when enabled. |
 | `DivergencePosition_m` | `1e7` | Flags runs whose maximum position error exceeds the threshold in metres. Nonfinite state error also flags a run. |
 | `PseudoTimeSteps` | `10` | Sets the number of LPF substeps, including when LPF is the partner of an EKF run. |
@@ -159,7 +170,7 @@ histories. There is no dedicated Cartesian PF Monte Carlo runner.
 
 ## Documentation and validation
 
-- [Linearized parameter-flow workflow](documentation/LinearizedParameterFlowWorkflow.md): CSV schema, units, statistics, pseudotime handling, and tests. Use the Monte Carlo section above for current runner options and outputs.
+- [Linearized parameter-flow workflow](documentation/LinearizedParameterFlowWorkflow.md): CSV schema, units, statistics, pseudotime handling, and tests. See the Monte Carlo section above for runner defaults.
 - [EKF result notes](matlabSystemObjects/ExtendedKalmanFilter/results/README.md).
 - Existing technical reports in `documentation` provide background; use this README and the workflow guide for current code locations.
 

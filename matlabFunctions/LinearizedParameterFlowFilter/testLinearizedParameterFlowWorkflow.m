@@ -1,4 +1,4 @@
-function testLinearizedParameterFlowWorkflow(realFolder)
+function testLinearizedParameterFlowWorkflow(realFolder,realPrefix)
 % Non-destructive loader/analyzer/comparison smoke and edge-case tests.
 % Optional realFolder validates the saved LPF CSVs without rewriting them.
 root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
@@ -66,7 +66,8 @@ d=loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
 assert(isempty(d.pseudo.keys) && nnz(d.rejected)==1);
 analyzeLinearizedParameterFlowFilterResults(folder,prefix,false,'off');
 if nargin>0
-    d=loadLinearizedParameterFlowSimulationCSVs(realFolder,"cartesianOrbitalLPFFilterSystem");
+    if nargin<2, realPrefix=""; end
+    d=loadLinearizedParameterFlowSimulationCSVs(realFolder,realPrefix);
     assert(all(ismember(d.pseudo.updateTimes,d.filtered.time(d.accepted))));
 end
 fprintf('LPF workflow tests passed.\n');

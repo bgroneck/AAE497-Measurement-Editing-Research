@@ -3,7 +3,7 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
 %RUNLINEARIZEDPARAMETERFLOWMONTECARLO Run repeated linearized parameter-flow filter Simulink simulations.
 %
 %   SUMMARY = RUNLINEARIZEDPARAMETERFLOWMONTECARLO(N) runs the
-%   cartesianOrbitalLPFFilterSystem model N times. Every run receives a
+%   selected linearized parameter-flow model N times. Every run receives a
 %   distinct set of seeds for the Gaussian noise blocks and one shared seed for
 %   the three uniform outlier triggers, so they fire at the same times.
 %   The model StopFcn is disabled only for these simulations, preventing
@@ -23,6 +23,7 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
 %                             The reduced PostSimFcn workflow currently
 %                             disables it to preserve yout on every run.
 %       ShowSimulationManager Open Simulation Manager. Default: true
+%       LPFVariant          PriorInnovation (default) or PostResidual.
 %       PairedEKF            Run both filters with shared seeds. Default: false.
 %       DivergencePosition_m Position error threshold. Default: 1e7 m.
 %       SaveSummary           Write the summary CSV. Default: true
@@ -54,6 +55,8 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
         options.StopTime (1,1) string = ""
         options.UseFastRestart (1,1) logical = false
         options.ShowSimulationManager (1,1) logical = true
+        options.LPFVariant (1,1) string {mustBeMember(options.LPFVariant, ...
+            ["PriorInnovation","PostResidual"])} = "PriorInnovation"
         options.PairedEKF (1,1) logical = false
         options.DivergencePosition_m (1,1) double {mustBePositive, mustBeFinite} = 1e7
         options.SaveSummary (1,1) logical = true
@@ -66,9 +69,9 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
     repositoryFolder = fileparts(fileparts(fileparts(mfilename('fullpath'))));
     addpath(repositoryFolder);
     setupFilteringPaths();
-    pseudoTimeSteps = options.PseudoTimeSteps;
+    lpf = linearizedParameterFlowRun(options.LPFVariant);
     [summary, simOutputs, summaryFile, aggregateSummary, ...
         aggregateSummaryFile] = runOrbitalFilterMonteCarlo( ...
-        numberOfRuns, options, "cartesianOrbitalLPFFilterSystem", ...
-        "LinearizedParameterFlowFilter", 5, pseudoTimeSteps);
+        numberOfRuns, options, lpf.Prefix, ...
+        fileparts(lpf.Folder), 5, options.PseudoTimeSteps);
 end

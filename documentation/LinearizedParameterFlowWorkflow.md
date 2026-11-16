@@ -15,8 +15,9 @@ From the repository root:
 
 ```matlab
 setupFilteringPaths
-folder = fullfile(pwd,"matlabSystemObjects","LinearizedParameterFlowFilter","results");
-prefix = "cartesianOrbitalLPFFilterSystem";
+lpf = linearizedParameterFlowRun("PriorInnovation");
+folder = lpf.Folder;
+prefix = lpf.Prefix;
 d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
 a = analyzeLinearizedParameterFlowFilterResults(folder,prefix,true,"off");
 ```
@@ -129,46 +130,17 @@ new general comparison; the legacy comparison remains available.
 ## Monte Carlo and paired experiments
 
 ```matlab
-[runs,aggregate] = runLinearizedParameterFlowMonteCarlo(3, ...
-    StopTime="600",PseudoTimeSteps=10,BaseSeed=10000, ...
-    ResultsFolder=fullfile(tempdir,"lpfSmoke"));
-[paired,pairedAggregate] = runLinearizedParameterFlowMonteCarlo(20, ...
-    StopTime="3600",PseudoTimeSteps=20,BaseSeed=20000,PairedEKF=true);
+[runs, ~, ~, aggregate] = runLinearizedParameterFlowMonteCarlo(3, ...
+    LPFVariant="PostResidual", StopTime="600", PseudoTimeSteps=10);
+[paired, ~, ~, pairedAggregate] = runEKFMonteCarlo(20, ...
+    LPFVariant="PriorInnovation", StopTime="3600", PairedEKF=true);
 ```
 
-Runs are sequential to bound memory and avoid a Parallel Computing Toolbox
-requirement. Each completed `yout` is reduced before starting another run;
-full pseudotime histories are not retained or exported. Default stop time is
-3600 seconds. The model's existing InitFcn supplies the orbit data as for
-interactive runs; its configured data path must be accessible.
-
-`SimulationInput` temporarily disables StopFcn, sets output logging, and
-overrides seeds and pseudotime steps. It does not save either model. Already
-loaded models remain open; models opened by the runner are closed without
-saving. RNG and MATLAB path are restored on exit. Initial-estimate randomness
-is seeded by appending `rng(seed+900,'twister')` to InitFcn and temporarily
-using **interpreted execution** of the unchanged System class. Code-generated
-System blocks have a separate RNG, so simply calling `rng` before their runs
-would not establish the same guarantee. This runner does not benchmark
-code-generation performance or use fast restart.
-
-Run seeds advance by 1000. Corresponding sorted RandomNumber blocks receive
-identical seeds in both models; the three outlier triggers share one seed as
-in the existing EKF runner. Matching is additionally verified against actual
-logged truth, measurements, ideal measurements, flags, update schedule, and
-initial state/P. Check `MatchedInputs` before interpreting paired differences.
-It is false for unpaired runs and failed/mismatched pairs.
-
-Per-run CSVs include initialization seed, pseudotime setting, stop time,
-accuracy, raw NEES/NIS, invalid-statistic counts, acceptance and outlier
-detection metrics. Detection metrics exclude initialization and the configured
-ungated delay, while NIS includes all post-initialization attempts. Undefined
-precision/recall is NaN. Divergence means nonfinite errors, invalid state
-covariance statistics, or position error above `DivergencePosition_m` (default
-1e7 m). Aggregate means exclude failed/diverged runs and report their counts.
-Timestamped CSVs default to `results/monteCarlo`. No full individual-run CSV
-export, parallel execution, Gaussian mixtures, or automatic filter tuning is
-implemented.
+Both entry points use the shared `parsim` runner. The LPF variant defaults
+to `"PriorInnovation"`. Paired runs use shared seeds, and `MatchedInputs`
+indicates whether the logged inputs and initialization agree. By default,
+CSV summaries go to the results folder of the requested filter or variant.
+See the [README](../README.md#monte-carlo) for the full options and outputs.
 
 ## Validation
 
