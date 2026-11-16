@@ -15,10 +15,9 @@ setupFilteringPaths
 ```
 
 This adds all five function folders, the four model/class folders, and orbit
-generation code. Results, caches and templates are excluded. Use this instead
-of the old `addpath('matlabFunctions')` or `addpath('DataProcessing')` commands:
-MATLAB does not recursively add subfolders. Function names/interfaces remain
-unchanged.
+generation code. Results, caches, and templates are excluded. MATLAB adds
+only the specified folder when you call `addpath`. Run `setupFilteringPaths`
+to make the functions in the subfolders available.
 
 The installed version is **R2024b Update 9**. Interactive runs retain
 `ReturnWorkspaceOutputs=on`; StopFcn passes `out` to the saver and analyzer.
@@ -34,7 +33,7 @@ and selects catalog number 5; that data must be available before simulation.
 | `matlabFunctions/ExtendedKalmanFilter` | `saveEKFSimulationCSVs`, `runEKFMonteCarlo`, `analyzeEKFFilterResults` |
 | `matlabFunctions/ParameterFlowFilter` | `loadParameterFlowSimulationCSVs`, `saveParameterFlowSimulationCSVs`, `analyzeParameterFlowFilterResults` |
 | `matlabFunctions/LinearizedParameterFlowFilter` | LPF loader, saver, analyzer, plotting helper, Monte Carlo runner and workflow test |
-| `matlabFunctions/Shared` | Multi-filter loading/export, comparisons, interpolation/statistics and orbit utilities |
+| `matlabFunctions/Shared` | Multi-filter loading and export, comparisons, interpolation and statistics, the shared EKF/LPF Monte Carlo implementation, and orbit utilities |
 | `matlabFunctions/Templates` | Function template, excluded from runtime paths |
 | `matlabSystemObjects/<filter>` | System class, model, results CSVs and single-filter plots |
 | `DataProcessing` | Generated comparison results/plots and existing caches; analysis functions have moved |
@@ -44,7 +43,8 @@ and selects catalog number 5; that data must be available before simulation.
 Shared functions: `loadFilterSimulationCSVs`, `saveFilterSimulationCSVs`,
 `analyzeFilterResults`, `compareOrbitalFilterResults`,
 `analyzeEKFLinearizedParameterFlowResults`, `analyzeAllOrbitalFilterResults`,
-`filterTruthAtTimes`, `filterQuadraticStatistic`, `Cart2Bearing`, `J2GravModel`,
+`filterTruthAtTimes`, `filterQuadraticStatistic`, `runOrbitalFilterMonteCarlo`,
+`Cart2Bearing`, `J2GravModel`,
 `PropagateOmmXml`, and `TleTxtToCsv`. The generic Cartesian loader/saver serves
 both KF and PF. PF also reuses the Kalman analyzer; `setupFilteringPaths`
 makes these dependencies available together.
@@ -118,34 +118,53 @@ accuracy may still be displayed for unmatched runs.
 
 ```matlab
 setupFilteringPaths
-[runs,aggregate] = runLinearizedParameterFlowMonteCarlo(3, ...
-    StopTime="600",PseudoTimeSteps=10,BaseSeed=10000,PairedEKF=true, ...
-    ResultsFolder=fullfile(tempdir,"lpfSmoke"));
-ekfRuns = runEKFMonteCarlo(3,StopTime="600",ShowSimulationManager=false);
-kfRuns = runKalmanMonteCarlo(3,StopTime="600",ShowSimulationManager=false);
+[lpfRuns, lpfOutputs, lpfCSV, lpfAggregate, lpfAggregateCSV] = ...
+    runLinearizedParameterFlowMonteCarlo(3, StopTime="600", ...
+        ShowSimulationManager=false);
+[ekfRuns, ekfOutputs, ekfCSV, ekfAggregate, ekfAggregateCSV] = ...
+    runEKFMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
+kfRuns = runKalmanMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
 ```
 
-The LPF runner is sequential, reduces each completed output, disables StopFcn
-for programmatic runs and writes timestamped per-run/aggregate CSVs. Default
-output is LPF `results/monteCarlo`. `PairedEKF=true` uses shared seeds and
-verifies actual logged inputs and initial states; inspect `MatchedInputs`.
-It temporarily uses interpreted System-block execution to seed initialization
-`randn`, restoring temporary settings/path/RNG afterward. Filter mathematics
-are unchanged. Existing KF/EKF runners retain `parsim` and reduced PostSimFcn
-outputs. There is no dedicated Cartesian PF Monte Carlo runner. Gaussian
-mixtures, automatic tuning and full per-run pseudotime export are unsupported
-by the new runner.
+`runEKFMonteCarlo` and `runLinearizedParameterFlowMonteCarlo` call
+`runOrbitalFilterMonteCarlo` for `parsim` progress, result reduction, and CSV
+export. Both return the per-run table, reduced simulation outputs, per-run CSV
+path, aggregate table, and aggregate CSV path in that order. CSV filenames are
+`monte_carlo_summary_<timestamp>.csv` and `monte_carlo_aggregate_<timestamp>.csv`.
+
+| Option | Default | Behavior |
+|---|---|---|
+| `BaseSeed` | `10000` | First run seed. Each subsequent run starts 1000 seeds higher. |
+| `StopTime` | `""` | Uses each model's saved stop time. |
+| `UseFastRestart` | `false` | A request for fast restart issues a warning and runs with it disabled so each run can be reduced from its logged outputs. |
+| `ShowSimulationManager` | `true` | Opens Simulation Manager during the runs. |
+| `SaveSummary` | `true` | Writes both CSVs. When false, both returned paths are empty strings. |
+| `ResultsFolder` | `""` | Writes to the requested filter's `results` folder unless a folder is supplied. |
+| `MaxMeasurementFalseRejections` | `10` | Sets the maximum false rejections for inclusion in the filtered aggregate cohort. |
+| `PairedEKF` | `false` | Runs both filters with shared seeds when enabled. |
+| `DivergencePosition_m` | `1e7` | Flags runs whose maximum position error exceeds the threshold in metres. Nonfinite state error also flags a run. |
+| `PseudoTimeSteps` | `10` | Sets the number of LPF substeps, including when LPF is the partner of an EKF run. |
+
+In paired mode, the requested filter's runs precede the partner's runs.
+`MatchedInputs` reports whether their logged truth, measurements, outlier
+flags, update schedule, and initialization agree. Each filter has two
+aggregate rows: all successful runs and successful runs within the false
+rejection limit. Both cohorts can include runs flagged as diverged.
+
+Both summaries report mean NEES over initialized state samples covered by
+truth and mean NIS over attempted corrections after initialization, including
+measurements rejected by the gate. Aggregate values are means of per-run
+statistics. Full pseudotime histories are discarded with the other simulation
+histories. There is no dedicated Cartesian PF Monte Carlo runner.
 
 ## Documentation and validation
 
-- [Linearized parameter-flow workflow](documentation/LinearizedParameterFlowWorkflow.md): complete schema, units, statistics, pseudotime handling, pairing and test commands.
+- [Linearized parameter-flow workflow](documentation/LinearizedParameterFlowWorkflow.md): CSV schema, units, statistics, pseudotime handling, and tests. Use the Monte Carlo section above for current runner options and outputs.
 - [EKF result notes](matlabSystemObjects/ExtendedKalmanFilter/results/README.md).
 - Existing technical reports in `documentation` provide background; use this README and the workflow guide for current code locations.
 
 After setup, run `testLinearizedParameterFlowWorkflow(folder)` for temporary
 fixture tests and optional saved-LPF-data validation. It does not overwrite
-source experiment CSVs. Code Analyzer and independent saved-CSV checks passed
-during implementation. MATLAB batch startup failed with MathWorks service
-error **5201**, so MATLAB execution, rendered plots and simulation/Monte Carlo
-smoke tests remain unverified. Path reorganization was checked statically,
-including all four models' callbacks; the runtime limitation still applies.
+source experiment CSVs. The latest Monte Carlo smoke tests were blocked at
+MATLAB startup by MathWorks services error **5202**. Runtime validation of
+the shared runner and paired mode is pending.

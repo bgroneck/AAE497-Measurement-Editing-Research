@@ -26,7 +26,7 @@ classdef CartesianPosVelLinearizedParameterFlowFilterSys < matlab.System
         % Standard deviations for range, azimuth, and elevation.
         MeasNoiseSD = [1000, 0.00014286, 0.00014286]
         % Standard deviations for position and velocity.
-        ProcNoiseSD = [0.25, 0.25, 0.25, 1.5, 1.5, 1.5]
+        ProcNoiseSD = [ 0.5, 0.5, 0.5, 3, 3, 3 ]
 
         % Initial filter values. Empty covariance properties are derived
         % from the corresponding standard-deviation vectors during setup.
