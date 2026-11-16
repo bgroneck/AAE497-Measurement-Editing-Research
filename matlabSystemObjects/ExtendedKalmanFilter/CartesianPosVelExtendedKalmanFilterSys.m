@@ -20,6 +20,9 @@ classdef CartesianPosVelExtendedKalmanFilterSys < matlab.System
         
         % # of steps without outlier rejection, prevents incorrect init.
         OutlierRejectionDelay = 10
+
+        %Measurement Underweightinghting Factor, 0 < p < 1
+        UnderWeightFactor = 0.9
         
         % Outlier Cutoff Chi2 values
         Chi2Bound = 16.266
@@ -255,8 +258,12 @@ classdef CartesianPosVelExtendedKalmanFilterSys < matlab.System
                     %% No Outliers
                     if (~OutlierBool)
                       
-                        obj.Gain = (predictedCovar * obj.measJacobian(predictedState)') / ...
-                            obj.InnovationCovar;
+                        % obj.Gain = (predictedCovar * obj.measJacobian(predictedState)') / ...
+                        %    obj.InnovationCovar;
+
+                        H = obj.measJacobian(predictedState);
+                        obj.Gain = (obj.UnderWeightFactor * (predictedCovar * H')) / ...
+                            ((H * predictedCovar * H') + obj.UnderWeightFactor * obj.MeasurementNoiseCovar);
     
                         % Correct the state and use the Joseph covariance update to
                         % preserve symmetry and positive semidefiniteness.
