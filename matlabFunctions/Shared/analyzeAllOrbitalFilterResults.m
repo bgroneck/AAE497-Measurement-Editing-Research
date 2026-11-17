@@ -3,7 +3,7 @@ function result=analyzeAllOrbitalFilterResults(saveFigures,outputFolder,lpfVaria
 if nargin<1, saveFigures=true; end
 root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
 if nargin<2 || strlength(string(outputFolder))==0, outputFolder=fullfile(root,'DataProcessing','allFilterComparisonPlots'); end
-if nargin<3, lpfVariant="PriorInnovation"; end
+if nargin<3, lpfVariant="LPF"; end
 names=["KF","PF","EKF"];
 folders=["KalmanFilter","ParameterFlowFilter","ExtendedKalmanFilter"];
 prefixes=["cartesianOrbitalKalmanFilterSystem","cartesianOrbitalParameterFlowFilterSystem", ...

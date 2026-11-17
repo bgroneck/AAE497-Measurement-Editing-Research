@@ -24,7 +24,7 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
 %                             disables it to preserve yout on every run.
 %       ShowSimulationManager Open Simulation Manager. Default: true
 %       PseudoTimeSteps      LPF substeps for paired runs. Default: 10.
-%       LPFVariant          PriorInnovation (default) or PostResidual.
+%       LPFVariant          LPF (default) or measUnderweightedLPF.
 %       PairedEKF            Run both filters with shared seeds. Default: false.
 %       DivergencePosition_m Position error threshold. Default: 1e7 m.
 %       SaveSummary           Write the summary CSV. Default: true
@@ -56,7 +56,7 @@ function [summary, simOutputs, summaryFile, aggregateSummary, ...
         options.ShowSimulationManager (1,1) logical = true
         options.PseudoTimeSteps (1,1) double {mustBeInteger, mustBePositive} = 10
         options.LPFVariant (1,1) string {mustBeMember(options.LPFVariant, ...
-            ["PriorInnovation","PostResidual"])} = "PriorInnovation"
+            ["LPF","measUnderweightedLPF"])} = "LPF"
         options.PairedEKF (1,1) logical = false
         options.DivergencePosition_m (1,1) double {mustBePositive, mustBeFinite} = 1e7
         options.SaveSummary (1,1) logical = true

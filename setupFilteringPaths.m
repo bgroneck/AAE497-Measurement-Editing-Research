@@ -12,7 +12,7 @@ for index = 1:3
     addpath(fullfile(repositoryRoot,'matlabSystemObjects',groups{index}));
 end
 addpath(fullfile(repositoryRoot,'orbitGeneration'));
-for variant = ["PriorInnovation","PostResidual"]
+for variant = ["LPF","measUnderweightedLPF"]
     run = linearizedParameterFlowRun(variant);
     addpath(fileparts(run.Folder));
 end

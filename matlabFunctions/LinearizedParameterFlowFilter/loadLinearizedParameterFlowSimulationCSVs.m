@@ -7,13 +7,18 @@ arguments
     loadPseudo (1,1) logical = true
 end
 if strlength(prefix) == 0
-    prefixes = ["cartesianOrbitalLPFFilterSystem", ...
-        "cartesianOrbitalExtendedKalmanFilterSystem"];
-    for variant = ["PriorInnovation","PostResidual"]
+    prefixes = "cartesianOrbitalExtendedKalmanFilterSystem";
+    for variant = ["LPF","measUnderweightedLPF"]
         run = linearizedParameterFlowRun(variant);
         prefixes(end+1) = run.Prefix; %#ok<AGROW>
     end
     found = prefixes(isfile(fullfile(folder, prefixes + "_truth.csv")));
+    if isempty(found)
+        % Archived LPF exports can still be identified by their pseudo-time log.
+        logs = dir(fullfile(folder, "*_pseudo_time.csv"));
+        candidates = erase(string({logs.name}), "_pseudo_time.csv");
+        found = candidates(isfile(fullfile(folder, candidates + "_truth.csv")));
+    end
     assert(isscalar(found), 'LPF:PrefixRequired', ...
         'Expected one known result prefix in %s. Specify the prefix explicitly.', folder);
     prefix = found;

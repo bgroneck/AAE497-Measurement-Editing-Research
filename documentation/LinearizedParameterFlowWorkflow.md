@@ -11,11 +11,15 @@ See [the repository README](../README.md) for the full function layout.
 
 ## Setup and single runs
 
+Use `LPF` for the baseline or `measUnderweightedLPF` for the measurement
+underweighting development variant. Both start from the same prior-innovation
+gating implementation.
+
 From the repository root:
 
 ```matlab
 setupFilteringPaths
-lpf = linearizedParameterFlowRun("PriorInnovation");
+lpf = linearizedParameterFlowRun("LPF");
 folder = lpf.Folder;
 prefix = lpf.Prefix;
 d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
@@ -131,13 +135,13 @@ new general comparison; the legacy comparison remains available.
 
 ```matlab
 [runs, ~, ~, aggregate] = runLinearizedParameterFlowMonteCarlo(3, ...
-    LPFVariant="PostResidual", StopTime="600", PseudoTimeSteps=10);
+    LPFVariant="measUnderweightedLPF", StopTime="600", PseudoTimeSteps=10);
 [paired, ~, ~, pairedAggregate] = runEKFMonteCarlo(20, ...
-    LPFVariant="PriorInnovation", StopTime="3600", PairedEKF=true);
+    LPFVariant="LPF", StopTime="3600", PairedEKF=true);
 ```
 
 Both entry points use the shared `parsim` runner. The LPF variant defaults
-to `"PriorInnovation"`. Paired runs use shared seeds, and `MatchedInputs`
+to `"LPF"`. Paired runs use shared seeds, and `MatchedInputs`
 indicates whether the logged inputs and initialization agree. By default,
 CSV summaries go to the results folder of the requested filter or variant.
 See the [README](../README.md#monte-carlo) for the full options and outputs.

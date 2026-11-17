@@ -12,6 +12,7 @@ folder = string(folder);
 prefix = string(prefix);
 
 data = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
+prefix = data.prefix;
 %% Load the results and align the truth to the filter timeline
 truth = readResult('truth');
 filtered = readResult('filtered');

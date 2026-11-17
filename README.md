@@ -56,12 +56,13 @@ makes these dependencies available together.
 | `KalmanFilter` | `cartesianOrbitalKalmanFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
 | `ParameterFlowFilter` | `cartesianOrbitalParameterFlowFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
 | `ExtendedKalmanFilter` | `cartesianOrbitalExtendedKalmanFilterSystem` | Range/azimuth/elevation | 6×6 / 3×3 / 6×3 |
-| `LinearizedParameterFlowFilter/PriorInnovationMeasEdit` | `cartesianOrbitalLPFPriorInnovationSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
-| `LinearizedParameterFlowFilter/PostResidualMeasEdit` | `cartesianOrbitalLPFPostResidualSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
+| `LinearizedParameterFlowFilter/LPF` | `cartesianOrbitalLPFSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
+| `LinearizedParameterFlowFilter/measUnderweightedLPF` | `cartesianOrbitalMeasUnderweightedLPFSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
 
-Each LPF variant has its own model and System object. Both currently use the
-same measurement-editing algorithm. The names identify where to develop each
-variant. Analysis, CSV export, and Monte Carlo code are shared.
+Each LPF variant has its own model and System object. Both currently use
+prior-innovation gating. The `measUnderweightedLPF` variant is a copy of the
+baseline for developing measurement underweighting. Analysis, CSV export,
+and Monte Carlo code are shared.
 
 All current models estimate six Cartesian states. CSVs live in each model's
 `results` folder with `<model-name>_<suffix>.csv` filenames. Position/range
@@ -88,7 +89,7 @@ partial pseudotime gain, not a gain for the entire correction.
 
 ```matlab
 setupFilteringPaths
-lpf = linearizedParameterFlowRun("PriorInnovation");
+lpf = linearizedParameterFlowRun("LPF");
 folder = lpf.Folder; % Run this model first to generate its CSVs.
 prefix = lpf.Prefix;
 d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
@@ -102,10 +103,10 @@ pf = analyzeParameterFlowFilterResults();
 legacy = analyzeFilterResults(true,"off"); % Existing KF/PF comparison
 pair = analyzeEKFLinearizedParameterFlowResults(true);
 allFour = analyzeAllOrbitalFilterResults(true);
-postVsEKF = analyzeEKFLinearizedParameterFlowResults(false, "", "PostResidual");
-priorVsPost = compareOrbitalFilterResults([ ...
-    linearizedParameterFlowRun("PriorInnovation"), ...
-    linearizedParameterFlowRun("PostResidual")], "", false);
+underweightedVsEKF = analyzeEKFLinearizedParameterFlowResults(false, "", "measUnderweightedLPF");
+baselineVsUnderweighted = compareOrbitalFilterResults([ ...
+    linearizedParameterFlowRun("LPF"), ...
+    linearizedParameterFlowRun("measUnderweightedLPF")], "", false);
 ```
 
 Single-run figures and summaries go to `results/plots`. LPF writes
@@ -130,7 +131,7 @@ accuracy may still be displayed for unmatched runs.
 setupFilteringPaths
 [lpfRuns, lpfOutputs, lpfCSV, lpfAggregate, lpfAggregateCSV] = ...
     runLinearizedParameterFlowMonteCarlo(3, StopTime="600", ...
-        LPFVariant="PostResidual", ShowSimulationManager=false);
+        LPFVariant="measUnderweightedLPF", ShowSimulationManager=false);
 [ekfRuns, ekfOutputs, ekfCSV, ekfAggregate, ekfAggregateCSV] = ...
     runEKFMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
 kfRuns = runKalmanMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
@@ -151,7 +152,7 @@ path, aggregate table, and aggregate CSV path in that order. CSV filenames are
 | `SaveSummary` | `true` | Writes both CSVs. When false, both returned paths are empty strings. |
 | `ResultsFolder` | `""` | Writes to the requested filter's `results` folder unless a folder is supplied. |
 | `MaxMeasurementFalseRejections` | `10` | Sets the maximum false rejections for inclusion in the filtered aggregate cohort. |
-| `LPFVariant` | `"PriorInnovation"` | Selects the LPF model. Use `"PostResidual"` for the other variant. This also selects the LPF partner when running paired EKF. |
+| `LPFVariant` | `"LPF"` | Selects the LPF model. Use `"measUnderweightedLPF"` for the other variant. This also selects the LPF partner when running paired EKF. |
 | `PairedEKF` | `false` | Runs both filters with shared seeds when enabled. |
 | `DivergencePosition_m` | `1e7` | Flags runs whose maximum position error exceeds the threshold in metres. Nonfinite state error also flags a run. |
 | `PseudoTimeSteps` | `10` | Sets the number of LPF substeps, including when LPF is the partner of an EKF run. |
