@@ -1,168 +1,76 @@
-# Linearized discrete parameter-flow workflow
+# Linearized parameter-flow filters in AllFilters
 
-Six Cartesian states `[X,Y,Z,VX,VY,VZ]` use metres and metres/second.
-Measurements are `[range,azimuth,elevation]`, in metres and radians.
-No Cartesian velocity measurements are synthesized. The filter mathematics
-and noisy truth-based initialization are unchanged.
+This page describes the **current AllFilters worktree**. For the full list of variants and setup instructions, see the [repository README](../README.md). Earlier LPF branch names such as `measUnderweightedLPF` and `linearizedParameterFlowRun` are not commands in this worktree.
 
-The filter functions now live in `matlabFunctions/LinearizedParameterFlowFilter`;
-common helpers and comparisons live in `matlabFunctions/Shared`.
-See [the repository README](../README.md) for the full function layout.
+## Models and measurements
 
-## Setup and single runs
+The six Cartesian states are `[X,Y,Z,VX,VY,VZ]` in metres and metres per second. LPF measurements are `[range,azimuth,elevation]` in metres and radians. Every model has a 60-second measurement pulse and suppresses updates for the open interval `600 < t < 11400` seconds. The initial state uses truth plus random error; the first observation initializes the filter, rather than counting as an ordinary correction. Filter equations and tuning differ among variants; a common pulse schedule alone does not establish a controlled comparison.
 
-Use `LPF` for the baseline or `measUnderweightedLPF` for the measurement
-underweighting development variant. Both start from the same prior-innovation
-gating implementation.
+| Filter ID | Editing | Underweighting |
+| --- | --- | --- |
+| `LPF` | None | None |
+| `LPF_PriorMeasEdit` | Prior innovation | None |
+| `LPF_PostMeasEdit` | Post residual | None |
+| `LPF_Underweight` | None | Yes |
+| `LPF_PriorEditAndUnderweight` | Prior innovation | Yes |
+| `LPF_PostEditAndUnderweight` | Post residual | Yes |
 
-From the repository root:
+## Run, replot, and inspect
+
+In MATLAB R2024b with this worktree as the current directory:
 
 ```matlab
 setupFilteringPaths
-lpf = linearizedParameterFlowRun("LPF");
-folder = lpf.Folder;
-prefix = lpf.Prefix;
-d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
-a = analyzeLinearizedParameterFlowFilterResults(folder,prefix,true,"off");
+[out, analysis] = runLPF_PriorMeasEdit(StopTime="86400");
+plots = dir(fullfile(pwd,"filters","LPF_PriorMeasEdit","results","plots","*.png"));
+open(fullfile(plots(1).folder,plots(1).name))
+csvs = dir(fullfile(pwd,"filters","LPF_PriorMeasEdit","results","csv","*.csv"));
+analysis = analyzeLPF_PriorMeasEdit(); % regenerate plots from ordinary saved CSVs
 ```
 
-Interactive MATLAB R2024b Run-button simulations retain
-`ReturnWorkspaceOutputs=on`. The model's `StopFcn` passes `out` to the
-25-output saver, then invokes the new analyzer. Figures and the
-`<prefix>_linearized_parameter_flow_summary.csv` are written to `results/plots`.
-Running analysis again replaces generated plots/summary, not the source CSVs.
-The summary reports vector RMSE, raw consistency means, attempts/acceptance/
-rejection counts, and invalid NEES samples. State/component RMSE and NIS
-dimensions are also reported by the comparison functions.
+Change the filter ID in the function name and paths to use another variant. `run<ID>` writes ordinary `results/csv` and `results/plots` under that filter. `analyze<ID>` reads ordinary CSVs; it does not rerun the model. `allFiltersAnalyze("LPF_PriorMeasEdit", resultsRoot)` can analyze a different run folder, provided it contains a `csv` subfolder. `SaveOutputs=false` skips CSV export and plots. `MakePlots=false` still exports CSVs.
 
-The initialization provides position **and** velocity from truth plus noise,
-skipping the first real observation intentionally. Initial state information
-is retained; its zero innovation/gain/residual placeholders are excluded from
-measurement-update statistics. Before-initialization states are excluded from
-accuracy and consistency summaries. A zero final gain denotes rejection in
-the current implementation; this convention must be revisited if the filter
-changes its output semantics.
+For ten independent 24-hour trials:
 
-## The 17 CSVs and loader structure
+```matlab
+summary = runLPF_PriorMeasEditMonteCarlo(10, StopTime="86400", BaseSeed=10000);
+```
 
-All filenames begin with the model-name prefix. Each ordinary table has a
-`Time_s` column; channels retain their own sampling rates.
+The runner creates a unique directory within `filters/LPF_PriorMeasEdit/results/monte_carlo`. It contains `summary.csv`, `aggregate.csv`, `metadata.json`, optional `rmse.png`, and `run_0001/csv` through `run_0010/csv` for successful trials. `summary.csv` records `Success`, error messages, and run directories; the loop continues after an individual failure. The returned `summary` table has the same per-run columns. These are independent trials, not automatically paired inputs across different models. Seed numbers advance by 1,000, and assignment to random blocks depends on the model structure.
 
-| Suffix | Channels / loader field |
-|---|---|
-| `truth`, `filtered` | Six state columns; `d.truth`, `d.filtered` |
-| `measurements`, `ideal_measurements` | `Range_m,Azimuth_rad,Elevation_rad` |
-| `outlier_flags` | Range/azimuth/elevation outlier indicators |
-| `meas_update_bool`, `has_initial_measurement` | Measurement attempt / initialized flags |
-| `innovation`, `post_fit_residual` | Three range/angle channels |
-| `state_covariance` | `d.P`: 6 by 6 |
-| `innovation_covariance` | `d.S`: 3 by 3, physical prefit covariance |
-| `gain` | `d.K`: 6 by 3, **last partial pseudotime gain** |
-| `pseudo_time` | Shared keys: `Time_s,PseudoIndex,PseudoTime` |
-| `pseudo_state` | Six state channels at each shared key |
-| `pseudo_state_covariance` | 6 by 6 at each shared key |
-| `pseudo_innovation_covariance` | 3 by 3 at each shared key |
-| `pseudo_gain` | 6 by 3 at each shared key |
+To create plots from one Monte Carlo trial, substitute the actual batch directory name:
 
-Ordinary entries contain `.time`, `.values`, and `.table`. Matrix `.values`
-use `[sample,row,column]` dimensions and MATLAB column-major ordering:
-`K_1_1,...,K_6_1,K_1_2,...,K_6_3`. Covariance units are products of
-channel units; gain units are state-channel units divided by measurement-
-channel units. Plotting keeps all 18 gain channels separate.
+```matlab
+batch = "<batch-directory-name>";
+trialRoot = fullfile(pwd,"filters","LPF_PriorMeasEdit","results", ...
+    "monte_carlo",batch,"run_0001");
+analysis = allFiltersAnalyze("LPF_PriorMeasEdit",trialRoot);
+```
 
-`d.initialization`, `d.initialized`, `d.attempted`, `d.accepted`, and
-`d.rejected` are on the filtered-state timeline. `d.pseudo` contains `.keys`,
-`.updateTimes`, `.state`, `.P`, `.S`, `.K`, and `.diagnosticValid`.
-Pseudotime index zero contains valid prior state/P but placeholder S/K.
-The loader verifies sorted unique keys, matching keys across all histories,
-and complete updates from pseudotime zero to one. Empty history tables are
-supported. Initialization, rejected attempts and non-updates have no history;
-the first genuine pseudotime update is retained.
-
-## Analysis conventions
-
-Truth position uses cubic Hermite interpolation with truth velocity as its
-derivative; velocity is the derivative of the same interpolant. No truth
-extrapolation is allowed. Measurement errors use exact shared noisy/ideal
-timestamps. Outlier flags are matched at exact timestamps, never extrapolated.
-Azimuth/elevation differences wrap using `atan2(sin(error),cos(error))`.
-
-NEES is `e'*(P\e)` (nominal mean 6). NIS is `innovation'*(S\innovation)`
-(nominal mean 3), using the **physical prefit** S, not a pseudotime S.
-NIS includes accepted and rejected post-initialization attempts; accepted-only
-NIS is selection-biased by gating. Singular, nonfinite or non-positive-definite
-covariances yield NaN rather than a misleading quadratic value. Nominal mean
-lines are references, not confidence bounds or a fitted gate threshold.
-
-Plots cover estimates/truth, errors and 3-sigma bounds, normalized errors,
-error magnitudes, measurement errors, innovations/normalized innovations,
-postfit residuals, consistency and final gains. Pseudotime plots show cumulative
-corrections from the prior, state and innovation sigma evolution, gains,
-representative updates, heat maps, and mean absolute correction by outlier
-status. Pseudotime outlier comparisons necessarily contain **accepted**
-outliers only; rejected measurements have no pseudotime trajectory. Heat maps
-use colored sample markers to preserve irregular physical update times and
-varying step counts. No incompatible gain units are pooled.
+The family serializer writes state, truth, measurements, update flags, covariance, innovation, gain, residual, and pseudotime CSVs with the model name as filename prefix. `loadLinearizedParameterFlowSimulationCSVs(csvFolder,modelName)` reads the LPF tables and pseudotime history. The LPF analyzer produces state, measurement, consistency, and pseudotime diagnostics and a summary CSV under the run's `plots` directory. The pseudotime covariance and gain files use a `Time_s,PseudoIndex,PseudoTime` key; the full schema and units are encoded in the loader and serializer in `shared/analysis`.
 
 ## Comparisons
 
 ```matlab
-c = analyzeEKFLinearizedParameterFlowResults(true);
-c4 = analyzeAllOrbitalFilterResults(true);
-% Existing KF/PF workflow remains unchanged:
-legacy = analyzeFilterResults(true,"off");
+comparison = compareAllFilters(["LPF","LPF_PriorMeasEdit"]);
 ```
 
-For custom experiments, pass a struct array to
-`compareOrbitalFilterResults(runs,outputFolder,true)`, with fields `Name`,
-`Folder`, `Prefix`, `MeasurementSpace` (`"Cartesian"` or `"RangeAngle"`).
-Comparisons use exact shared initialized-state timestamps. Each run's errors
-use its own truth, allowing unmatched runs to be displayed without claiming
-experimental equivalence. NEES uses shared state times; NIS uses attempts in
-the shared time coverage. Summary tables include component/vector RMSE and
-raw consistency; pair tables include output differences and matching checks.
+This convenience function reads each filter's **ordinary** `results/csv` directory and writes figures/tables to the root `comparisons` folder. It does not read Monte Carlo batches. Its pair table indicates whether logged truth, measurements, outliers, initial conditions, coverage, and update schedules match. A common `BaseSeed` does not by itself make a pair matched.
 
-`Matched` requires identical measurement space, truth values/times, filtered
-time coverage, measurements/ideal measurements, outlier history, update
-schedule, and initial state/covariance/time. Checks are deliberately exact.
-Different measurement spaces are never described as matched experiments.
-Normalized mean NIS (`mean NIS / measurement dimension`) permits a labelled
-cross-space diagnostic, not an assertion that the measurement problems match.
-Old logs without the current six-state diagnostic CSVs are unsupported by the
-new general comparison; the legacy comparison remains available.
-
-## Monte Carlo and paired experiments
+For two specific Monte Carlo runs, use the general comparison and supply each run's `csv` folder and model prefix:
 
 ```matlab
-[runs, ~, ~, aggregate] = runLinearizedParameterFlowMonteCarlo(3, ...
-    LPFVariant="measUnderweightedLPF", StopTime="600", PseudoTimeSteps=10);
-[paired, ~, ~, pairedAggregate] = runEKFMonteCarlo(20, ...
-    LPFVariant="LPF", StopTime="3600", PairedEKF=true);
+runs = struct( ...
+    'Name', {"LPF","LPF_PriorMeasEdit"}, ...
+    'Folder', {"<LPF-run-csv-folder>","<prior-run-csv-folder>"}, ...
+    'Prefix', {"cartesianOrbitalLPFSystem", ...
+               "cartesianOrbitalLPF_PriorMeasEditSystem"}, ...
+    'MeasurementSpace', {"RangeAngle","RangeAngle"});
+comparison = compareOrbitalFilterResults(runs,fullfile(pwd,"comparisons"),true);
 ```
 
-Both entry points use the shared `parsim` runner. The LPF variant defaults
-to `"LPF"`. Paired runs use shared seeds, and `MatchedInputs`
-indicates whether the logged inputs and initialization agree. By default,
-CSV summaries go to the results folder of the requested filter or variant.
-See the [README](../README.md#monte-carlo) for the full options and outputs.
+Replace both folder placeholders with actual paths. Comparisons use exact shared initialized-state timestamps. Position/velocity RMSE, raw NEES/NIS, pairwise output differences, and input-match checks are exported. NIS depends on measurement dimension; an equal or different value alone does not establish that experiments used the same measurements.
 
 ## Validation
 
-```matlab
-testLinearizedParameterFlowWorkflow(folder)
-```
-
-This creates/deletes temporary fixture files and checks rectangular matrices,
-first-update retention, empty histories, angular wrapping, invalid covariance,
-pseudotime-key mismatch rejection, analysis figures and identical-run comparison.
-It does not alter saved experiment CSVs. Optional `folder` also validates real
-LPF logs. Run the short Monte Carlo command above for simulation validation.
-
-At implementation time, R2024b Code Analyzer checks and independent Python
-checks of the existing CSVs were performed. The real logs contain 86,401 state
-samples, 1,440 post-initialization attempts, 1,320 accepted updates, 120 rejected
-updates, and 14,520 pseudotime rows; the first genuine update is at 60 seconds.
-MATLAB batch startup failed with MathWorks services error **5201**. Therefore
-the MATLAB smoke test, figure rendering/visual inspection, short simulation,
-and paired Monte Carlo execution remain unverified. No runtime success is
-claimed by the presence of the test function.
+`validateAllFilters(false)` checks the registry, files, and entry points, and writes a timestamped report under `validation-output`. `validateAllFilters(true)` additionally runs short simulations and checks CSVs and plots. Short simulations are smoke tests, not a guarantee of 24-hour filter stability or paired Monte Carlo performance. The [assembly record](AllFilters_assembly_validation.md) records static checks and the limitations of testing in this environment.

@@ -1,182 +1,107 @@
-# bayesianFiltering
+# AllFilters
 
-AAE497 Filtering — Bradley Groneck
+Twelve implemented, self-contained filter variants assembled from local branch history and derived from the imported filters. This directory is a second Git worktree of `bayesianFiltering` on the `AllFilters` branch; it shares the original repository and its `origin` remote. See [Git checkout and publishing](#git-checkout-and-publishing).
 
-MATLAB/Simulink orbital state estimation with Kalman (KF), extended Kalman
-(EKF), Cartesian discrete parameter flow (PF), and linearized discrete
-parameter flow (LPF) filters.
+## Available filters
 
-## Setup
+| Folder | Implementation | Source commit | Measurement pulse period |
+| --- | --- | --- | --- |
+| KF | Basic six-state linear Kalman filter | 040ff53 | 60 s |
+| EKF | Basic EKF, without editing or underweighting | Derived from EKF_Underweight model | 60 s |
+| EKF_PriorMeasEdit | EKF with prior-innovation editing | 52f9356 | 60 s |
+| EKF_Underweight | EKF with underweighting, without editing | Derived from EKF_PriorEditAndUnderweight | 60 s |
+| EKF_PriorEditAndUnderweight | EKF with prior editing and underweighting | 2266f41 | 60 s |
+| PF | Basic six-state parameter-flow filter | c1c58c0 | 60 s |
+| LPF | Basic LPF without editing or underweighting | Derived from LPF_Underweight | 60 s |
+| LPF_PriorMeasEdit | LPF with prior-innovation editing | 2266f41 | 60 s |
+| LPF_PostMeasEdit | LPF with post-residual editing | 52f9356 | 60 s |
+| LPF_Underweight | LPF with underweighting, without editing | Derived from LPF_PriorEditAndUnderweight | 60 s |
+| LPF_PriorEditAndUnderweight | LPF with prior editing and underweighting | 2266f41 | 60 s |
+| LPF_PostEditAndUnderweight | LPF with post editing and underweighting | Derived from LPF_PostMeasEdit and LPF_Underweight | 60 s |
 
-From the repository root in MATLAB:
+Full provenance is recorded in filter_registry.json and each filter README. Historical source settings differ; this collection is not a controlled comparison experiment.
 
-```matlab
-setupFilteringPaths
-```
+## Layout
 
-This adds all five function folders, the model and class folders, including both LPF variants, and orbit
-generation code. Results, caches, and templates are excluded. MATLAB adds
-only the specified folder when you call `addpath`. Run `setupFilteringPaths`
-to make the functions in the subfolders available.
+Each filters/<ID>/ folder contains its uniquely named MATLAB System object and Simulink model, analysis entry points, a README, and results/csv, results/plots, results/monte_carlo. Shared algorithms for reading/exporting/plotting data live in shared/analysis; dynamics and workflow functions live in shared. Orbit inputs remain in orbitGeneration. Comparisons write to comparisons/ only when requested.
 
-The installed version is **R2024b Update 9**. Interactive runs retain
-`ReturnWorkspaceOutputs=on`; StopFcn passes `out` to the saver and analyzer.
-All four models initialize their paths relative to the model file. Their
-InitFcn reads `orbitGeneration/tleFiles/propagatedOrbits/allOrbits_firstBatchTest.csv`
-and selects catalog number 5; that data must be available before simulation.
+Historical CSVs, plots, simulation caches and results were not copied into the new filter output folders when the worktree was assembled. Empty directories are tracked with `.gitkeep`; running a model creates new outputs. Older PDF/DOCX references in `documentation/` describe earlier designs and layouts; use this README and the [current LPF workflow](documentation/LinearizedParameterFlowWorkflow.md) for commands. Unfinished `TleTxtToCsv` and skeletons are archived in `documentation/templates` and are not added to the MATLAB path.
 
-## Function and repository layout
+## Run from MATLAB R2024b
 
-| Location | Functions / purpose |
-|---|---|
-| `matlabFunctions/KalmanFilter` | `runKalmanMonteCarlo`, `analyzeKalmanFilterResults` |
-| `matlabFunctions/ExtendedKalmanFilter` | `saveEKFSimulationCSVs`, `runEKFMonteCarlo`, `analyzeEKFFilterResults` |
-| `matlabFunctions/ParameterFlowFilter` | `loadParameterFlowSimulationCSVs`, `saveParameterFlowSimulationCSVs`, `analyzeParameterFlowFilterResults` |
-| `matlabFunctions/LinearizedParameterFlowFilter` | Shared LPF loader, saver, analyzer, plotting helper, runner, workflow test, and variant lookup (`linearizedParameterFlowRun`) |
-| `matlabFunctions/Shared` | Multi-filter loading and export, comparisons, interpolation and statistics, the shared EKF/LPF Monte Carlo implementation, and orbit utilities |
-| `matlabFunctions/Templates` | Function template, excluded from runtime paths |
-| `matlabSystemObjects/<filter>` | System class, model, results CSVs and single-filter plots |
-| `DataProcessing` | Generated comparison results/plots and existing caches; analysis functions have moved |
-| `orbitGeneration` | Orbit-generation script and orbital data |
-| `documentation` | Workflow guide and existing technical reports |
-
-Shared functions: `loadFilterSimulationCSVs`, `saveFilterSimulationCSVs`,
-`analyzeFilterResults`, `compareOrbitalFilterResults`,
-`analyzeEKFLinearizedParameterFlowResults`, `analyzeAllOrbitalFilterResults`,
-`filterTruthAtTimes`, `filterQuadraticStatistic`, `runOrbitalFilterMonteCarlo`,
-`Cart2Bearing`, `J2GravModel`,
-`PropagateOmmXml`, and `TleTxtToCsv`. The generic Cartesian loader/saver serves
-both KF and PF. PF also reuses the Kalman analyzer; `setupFilteringPaths`
-makes these dependencies available together.
-
-## Models and saved data
-
-| Filter folder | Model / CSV prefix | Measurements | P / S / K |
-|---|---|---|---|
-| `KalmanFilter` | `cartesianOrbitalKalmanFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
-| `ParameterFlowFilter` | `cartesianOrbitalParameterFlowFilterSystem` | Cartesian position/velocity | 6×6 / 6×6 / 6×6 |
-| `ExtendedKalmanFilter` | `cartesianOrbitalExtendedKalmanFilterSystem` | Range/azimuth/elevation | 6×6 / 3×3 / 6×3 |
-| `LinearizedParameterFlowFilter/LPF` | `cartesianOrbitalLPFSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
-| `LinearizedParameterFlowFilter/measUnderweightedLPF` | `cartesianOrbitalMeasUnderweightedLPFSystem` | Range/azimuth/elevation | 6x6 / 3x3 / 6x3 |
-
-Each LPF variant has its own model and System object. Both currently use
-prior-innovation gating. The `measUnderweightedLPF` variant is a copy of the
-baseline for developing measurement underweighting. Analysis, CSV export,
-and Monte Carlo code are shared.
-
-All current models estimate six Cartesian states. CSVs live in each model's
-`results` folder with `<model-name>_<suffix>.csv` filenames. Position/range
-use metres, velocity metres/second, angles radians, and `Time_s` elapsed
-seconds. Matrix columns use MATLAB column order (`K_2_3` is row 2, column 3).
-Align actual timestamps: state and measurement sample rates can differ.
-
-EKF/LPF standard suffixes are `truth`, `filtered`, `measurements`,
-`ideal_measurements`, `outlier_flags`, `meas_update_bool`,
-`has_initial_measurement`, `innovation`, `post_fit_residual`,
-`state_covariance`, `innovation_covariance`, and `gain`. LPF adds five
-pseudotime files: `pseudo_time`, `pseudo_state`, `pseudo_state_covariance`,
-`pseudo_innovation_covariance`, and `pseudo_gain`, for **17 files** total.
-Cartesian KF/PF use the existing `_noisy.csv` schema instead.
-
-EKF/LPF noisy truth-based initialization intentionally supplies all six
-states and skips the first observation. Retain initial state information but
-exclude zero diagnostic placeholders from correction statistics. Raw NEES has
-nominal mean 6; raw NIS has nominal mean 3 for EKF/LPF and 6 for KF/PF.
-Outliers and gating affect these distributions. LPF's final gain is the last
-partial pseudotime gain, not a gain for the entire correction.
-
-## Loading, analysis and comparison
+Open this worktree as your MATLAB current folder, then:
 
 ```matlab
 setupFilteringPaths
-lpf = linearizedParameterFlowRun("LPF");
-folder = lpf.Folder; % Run this model first to generate its CSVs.
-prefix = lpf.Prefix;
-d = loadLinearizedParameterFlowSimulationCSVs(folder,prefix);
-a = analyzeLinearizedParameterFlowFilterResults(folder,prefix,true,"off");
 
-ekfFolder = fullfile(pwd,"matlabSystemObjects","ExtendedKalmanFilter","results");
-ekf = analyzeEKFFilterResults(ekfFolder,"cartesianOrbitalExtendedKalmanFilterSystem",true,"off");
-kf = analyzeKalmanFilterResults();
-pf = analyzeParameterFlowFilterResults();
+% Full run using the model's saved duration and tuning:
+[out, analysis] = runLPF_PriorMeasEdit();
 
-legacy = analyzeFilterResults(true,"off"); % Existing KF/PF comparison
-pair = analyzeEKFLinearizedParameterFlowResults(true);
-allFour = analyzeAllOrbitalFilterResults(true);
-underweightedVsEKF = analyzeEKFLinearizedParameterFlowResults(false, "", "measUnderweightedLPF");
-baselineVsUnderweighted = compareOrbitalFilterResults([ ...
-    linearizedParameterFlowRun("LPF"), ...
-    linearizedParameterFlowRun("measUnderweightedLPF")], "", false);
+% Temporary short run, keeping ordinary results empty:
+[out, analysis] = runLPF_PriorMeasEdit( ...
+    StopTime="1201", ResultsFolder=fullfile(pwd,"validation-output","LPF"));
+
+% Replot this filter's ordinary saved CSVs:
+analyzeLPF_PriorMeasEdit();
+
+% Ten 24-hour Monte Carlo trials; unique batch and per-run output folders:
+summary = runLPF_PriorMeasEditMonteCarlo(10, StopTime="86400", BaseSeed=10000);
+
+% Comparison of already-generated runs; input equivalence is reported:
+comparison = compareAllFilters(["LPF_PriorMeasEdit","LPF_PriorEditAndUnderweight"]);
 ```
 
-Single-run figures and summaries go to `results/plots`. LPF writes
-`<prefix>_linearized_parameter_flow_summary.csv`; EKF retains
-`ekf_filter_summary.csv`. LPF plots cover state accuracy/uncertainty, wrapped
-measurement errors, innovations/postfit residuals, NEES/NIS, rectangular gains,
-pseudotime corrections/covariances/gains, heat maps and outlier responses.
-Pseudotime index-zero S/K are placeholders; prior state/P and the first real
-update are retained.
+Every filter has `run<ID>`, `analyze<ID>`, and `run<ID>MonteCarlo` entry points in its `analysis` folder. Replace `<ID>` with the exact folder name in the table above (for example, `runLPF_PostMeasEditMonteCarlo`). Shared entry points also accept an explicit ID: `allFiltersRun`, `allFiltersAnalyze`, and `allFiltersMonteCarlo`.
 
-Comparison output folders remain under `DataProcessing`:
-`filterComparisonPlots`, `ekfLpfComparisonPlots`, and `allFilterComparisonPlots`.
-Use `compareOrbitalFilterResults` for custom runs, supplying a struct array
-with `Name`, `Folder`, `Prefix`, and `MeasurementSpace` fields. Matching checks
-cover truth, coverage, measurements, outliers, update schedule and initial
-state/covariance. Different measurement spaces remain explicitly unmatched;
-accuracy may still be displayed for unmatched runs.
+Single-run options are StopTime, ResultsFolder, SaveOutputs, MakePlots, and Seed. Defaults preserve the model's saved stop time and random-source settings; passing Seed deliberately overrides random seeds for a reproducible test. Loaded unsaved models are rejected without being saved or closed. Models loaded by the runner are closed without saving. The model's StopFcn is disabled during wrapper runs; the returned SimulationOutput is exported explicitly, avoiding stale base-workspace output. Direct Simulink Run retains an adapted StopFcn using the model's configured out variable.
 
-## Monte Carlo
+## Output and Monte Carlo behavior
+
+Each run exports the family-specific state, measurement, covariance, innovation, gain, residual, and available pseudotime CSVs using the existing serializers. Analysis generates the existing family plots and summaries under `results/plots`. Each Monte Carlo batch retains per-run CSVs, `summary.csv`, `aggregate.csv`, `metadata.json`, and an optional `rmse.png`. It runs sequentially, counts failed trials explicitly, and reports mean per-run RMSE (not pooled RMSE). Its compact summary is a new common schema, not a drop-in replacement for historical branch-specific Monte Carlo summaries; detailed diagnostics remain available in per-run CSVs and analyzers.
+
+### Find and reopen results
+
+| Action | MATLAB command or location |
+| --- | --- |
+| Open an ordinary plot | `plots = dir(fullfile(pwd,"filters","LPF_PriorMeasEdit","results","plots","*.png")); open(fullfile(plots(1).folder,plots(1).name))` after the filter has generated at least one plot |
+| List ordinary CSVs | `dir(fullfile(pwd,"filters","LPF_PriorMeasEdit","results","csv","*.csv"))` |
+| Regenerate ordinary plots from existing CSVs | `analyzeLPF_PriorMeasEdit()`; this reads that filter's ordinary `results/csv` |
+| Find Monte Carlo batches | `dir(fullfile(pwd,"filters","LPF_PriorMeasEdit","results","monte_carlo"))` |
+| Inspect a Monte Carlo run | Open `results/monte_carlo/<batch>/summary.csv`, `aggregate.csv`, and `run_0001/csv` under the filter folder |
+| Plot an existing Monte Carlo run | `allFiltersAnalyze("LPF_PriorMeasEdit",fullfile(pwd,"filters","LPF_PriorMeasEdit","results","monte_carlo","<batch>","run_0001"))`, replacing `<batch>` with an actual directory name |
+
+Each model's PNG names depend on its family. For a concrete example, use `dir` to find a PNG before calling `open`. `compareAllFilters(["EKF","LPF"])` compares **ordinary** `results/csv` folders; it does not automatically compare Monte Carlo batches. To compare particular trial folders, pass their `Folder`, `Prefix`, `Name`, and `MeasurementSpace` fields to `compareOrbitalFilterResults` (see the [LPF workflow](documentation/LinearizedParameterFlowWorkflow.md)).
+
+Monte Carlo options: BaseSeed (default 10000), StopTime, ResultsFolder (the parent for unique batches), MakePlots. Seeds advance by 1000 per run. KF/PF noise blocks receive distinct sorted seeds. EKF/LPF Gaussian blocks receive distinct sorted seeds and their uniform outlier triggers share the next seed, matching the previous orbital runner's policy. Initialization uses Seed+900 in interpreted execution. Equal seed numbers alone do not establish matched inputs across different model structures.
+
+## Preserved limitations
+
+The seven historical imports preserve their source class bodies except for the class identifier and two changes in LPF_PriorEditAndUnderweight: scaling `Puw` by `1/pseudoTimeDelta` and including it in the covariance decrement. Their model names/class references, initialization paths and output callbacks were adapted. The model measurement periods and pause gates are now standardized to 60 s with a three-hour gap; filter equations and tuning are unchanged. EKF, EKF_Underweight, LPF, LPF_Underweight, and LPF_PostEditAndUnderweight are separately derived implementations.
+
+All twelve models now trigger measurements every 60 s and suppress updates during 600 < t < 11400 s (three hours). Their pause switches use Boolean control (u2 ~= 0). KF and PF gained pause gates on both the measurement and update flag. Historical KF/PF models retain their source measurement generators, including injected outliers despite having no editing.
+
+## Validation
+
+From PowerShell 7, run `tools/validateStructure.ps1`. This is an **assembly snapshot check**: it compares imported filter classes to historical sources (with documented changes), checks unchanged model archive entries and current measurement schedules, and checks paths, entry points, output folders, and orbit input hashes. It expects empty result folders and will fail after normal runs write results. Use MATLAB's `validateAllFilters` for repeatable post-assembly checks.
+
+From MATLAB:
 
 ```matlab
-setupFilteringPaths
-[lpfRuns, lpfOutputs, lpfCSV, lpfAggregate, lpfAggregateCSV] = ...
-    runLinearizedParameterFlowMonteCarlo(3, StopTime="600", ...
-        LPFVariant="measUnderweightedLPF", ShowSimulationManager=false);
-[ekfRuns, ekfOutputs, ekfCSV, ekfAggregate, ekfAggregateCSV] = ...
-    runEKFMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
-kfRuns = runKalmanMonteCarlo(3, StopTime="600", ShowSimulationManager=false);
+validateAllFilters(false)  % files/entry points; writes validation-output/<timestamp>/validation.csv
+validateAllFilters(true)   % short runs + CSV/plot checks, isolated in validation-output
 ```
 
-`runEKFMonteCarlo` and `runLinearizedParameterFlowMonteCarlo` call
-`runOrbitalFilterMonteCarlo` for `parsim` progress, result reduction, and CSV
-export. Both return the per-run table, reduced simulation outputs, per-run CSV
-path, aggregate table, and aggregate CSV path in that order. CSV filenames are
-`monte_carlo_summary_<timestamp>.csv` and `monte_carlo_aggregate_<timestamp>.csv`.
+The short tests cover initialization and at least two measurement opportunities per implemented filter. They do not validate long-horizon stability or Monte Carlo performance.
 
-| Option | Default | Behavior |
-|---|---|---|
-| `BaseSeed` | `10000` | First run seed. Each subsequent run starts 1000 seeds higher. |
-| `StopTime` | `""` | Uses each model's saved stop time. |
-| `UseFastRestart` | `false` | A request for fast restart issues a warning and runs with it disabled so each run can be reduced from its logged outputs. |
-| `ShowSimulationManager` | `true` | Opens Simulation Manager during the runs. |
-| `SaveSummary` | `true` | Writes both CSVs. When false, both returned paths are empty strings. |
-| `ResultsFolder` | `""` | Writes to the requested filter's `results` folder unless a folder is supplied. |
-| `MaxMeasurementFalseRejections` | `10` | Sets the maximum false rejections for inclusion in the filtered aggregate cohort. |
-| `LPFVariant` | `"LPF"` | Selects the LPF model. Use `"measUnderweightedLPF"` for the other variant. This also selects the LPF partner when running paired EKF. |
-| `PairedEKF` | `false` | Runs both filters with shared seeds when enabled. |
-| `DivergencePosition_m` | `1e7` | Flags runs whose maximum position error exceeds the threshold in metres. Nonfinite state error also flags a run. |
-| `PseudoTimeSteps` | `10` | Sets the number of LPF substeps, including when LPF is the partner of an EKF run. |
+See [assembly and validation](documentation/AllFilters_assembly_validation.md) for what the assembly checks did and did not establish.
 
-In paired mode, the requested filter's runs precede the partner's runs.
-`MatchedInputs` reports whether their logged truth, measurements, outlier
-flags, update schedule, and initialization agree. Each filter has two
-aggregate rows: all successful runs and successful runs within the false
-rejection limit. Both cohorts can include runs flagged as diverged.
+## Git checkout and publishing
 
-Both summaries report mean NEES over initialized state samples covered by
-truth and mean NIS over attempted corrections after initialization, including
-measurements rejected by the gate. Aggregate values are means of per-run
-statistics. Full pseudotime histories are discarded with the other simulation
-histories. There is no dedicated Cartesian PF Monte Carlo runner.
+`bayesianFiltering-AllFilters` is **not a separate repository**. Git reports its Git directory as `bayesianFiltering/.git/worktrees/bayesianFiltering-AllFilters`, with common Git storage at `bayesianFiltering/.git`. The configured remote is `origin` at `https://github.com/bgroneck/bayesianFiltering.git`. Both local worktrees currently report the `AllFilters` branch at `2266f41`, which also matches `origin/AllFilters` in the local remote-tracking reference. The assembled files and documentation are local working-tree changes; a matching branch name does not mean they have been committed or pushed.
 
-## Documentation and validation
+Review status in **this** directory with `git status --short`; then commit and push from one worktree when ready. Do not independently edit or commit the same branch from the other checkout at the same time. `git worktree list` shows both checkouts; `git remote -v` shows the shared remote. These commands report local Git state and do not check GitHub for newer commits.
 
-- [Linearized parameter-flow workflow](documentation/LinearizedParameterFlowWorkflow.md): CSV schema, units, statistics, pseudotime handling, and tests. See the Monte Carlo section above for runner defaults.
-- [EKF result notes](matlabSystemObjects/ExtendedKalmanFilter/results/README.md).
-- Existing technical reports in `documentation` provide background; use this README and the workflow guide for current code locations.
+## Paired comparison settings
 
-After setup, run `testLinearizedParameterFlowWorkflow(folder)` for temporary
-fixture tests and optional saved-LPF-data validation. It does not overwrite
-source experiment CSVs. The latest Monte Carlo smoke tests were blocked at
-MATLAB startup by MathWorks services error **5202**. Runtime validation of
-the shared runner and paired mode is pending.
+The current saved timing, noise, random-input seed roles, filter controls, and validation limits for all twelve models are documented in [PairedFilterExperiment.md](documentation/PairedFilterExperiment.md). Use the same `Seed` or `BaseSeed` for matching trials. Results generated before these saved-model changes are not directly paired with new runs.
+

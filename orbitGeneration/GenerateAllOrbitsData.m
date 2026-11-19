@@ -29,7 +29,7 @@ xmlFileName = "leoOrbits.xml";
 scriptPath = string(mfilename("fullpath"));
 orbitFolder = string(fileparts(scriptPath));
 repositoryRoot = fileparts(orbitFolder);
-functionsFolder = fullfile(repositoryRoot, "matlabFunctions");
+functionsFolder = fullfile(repositoryRoot, "shared");
 xmlFile = fullfile(orbitFolder, "tleFiles", "xmlFiles", ...
     xmlFileName);
 [~, outputBaseName] = fileparts(xmlFileName);

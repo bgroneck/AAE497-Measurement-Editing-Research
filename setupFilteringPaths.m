@@ -1,19 +1,11 @@
-function repositoryRoot = setupFilteringPaths()
-% Add project code paths without adding results, caches, or templates.
-% Run once from the repository root, or add that root before calling.
-repositoryRoot = fileparts(mfilename('fullpath'));
-addpath(repositoryRoot);
-groups = {'KalmanFilter','ExtendedKalmanFilter','ParameterFlowFilter', ...
-    'LinearizedParameterFlowFilter','Shared'};
-for index = 1:numel(groups)
-    addpath(fullfile(repositoryRoot,'matlabFunctions',groups{index}));
-end
-for index = 1:3
-    addpath(fullfile(repositoryRoot,'matlabSystemObjects',groups{index}));
-end
-addpath(fullfile(repositoryRoot,'orbitGeneration'));
-for variant = ["LPF","measUnderweightedLPF"]
-    run = linearizedParameterFlowRun(variant);
-    addpath(fileparts(run.Folder));
+function root = setupFilteringPaths()
+% Set up this checkout without adding results or generated caches.
+root = fileparts(mfilename('fullpath'));
+addpath(root, fullfile(root,'shared'), fullfile(root,'shared','analysis'));
+addpath(fullfile(root,'orbitGeneration'));
+entries = jsondecode(fileread(fullfile(root,'filter_registry.json')));
+for k = 1:numel(entries)
+    folder = fullfile(root,'filters',entries(k).id);
+    addpath(folder, fullfile(folder,'analysis'));
 end
 end
