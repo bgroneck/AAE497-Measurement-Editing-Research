@@ -22,7 +22,7 @@ classdef CartesianPosVelEKF_PriorEditAndUnderweightSys < matlab.System
         OutlierRejectionDelay = 10
 
         %Measurement Underweightinghting Factor, 0 < p < 1
-        UnderWeightFactor = 0.9
+        UnderWeightFactor = 5/6
         
         % Outlier Cutoff Chi2 values
         Chi2Bound = 16.266

@@ -82,8 +82,8 @@ foreach($e in $entries){
       (!$system.Contains('OutlierRejectionDelay') -and !$system.Contains('Chi2Bound'))) -and
       ($e.id -ne 'LPF' -or !$system.Contains('UnderWeightFactor')) -and
       ($e.id -ne 'EKF' -or !$system.Contains('UnderWeightFactor'))) 'Model retains unrelated filter parameters.'
-    if($e.id -eq 'LPF_PostEditAndUnderweight'){
-     Assert ($system.Contains('<P Name="UnderWeightFactor">0.9</P>')) 'Combined LPF model omits underweighting factor.'
+    if($e.id -in @('EKF_Underweight','EKF_PriorEditAndUnderweight','LPF_Underweight','LPF_PriorEditAndUnderweight','LPF_PostEditAndUnderweight')){
+     Assert ($system.Contains('<P Name="UnderWeightFactor">5/6</P>')) "Underweighting factor differs from 5/6: $($e.id)"
     }
     Assert ($diagram.SelectSingleNode('//P[@Name="StopFcn"]').InnerText -ceq "allFiltersSaveOutput('$($e.id)', out);") 'Wrong model output callback.'
   }finally{$modelZip.Dispose();$modelStream.Dispose()}
@@ -102,6 +102,9 @@ foreach($e in $entries){
  $original=[Text.Encoding]::UTF8.GetString((ReadGitBytes $e.sourceCommit $sourceClass[0]))
  $actual=[IO.File]::ReadAllText("$dir/$($e.className).m")
  $expectedClass=$original.Replace($oldClass,$e.className)
+ if($e.id -in @('EKF_PriorEditAndUnderweight','LPF_PriorEditAndUnderweight')){
+  $expectedClass=$expectedClass.Replace('UnderWeightFactor = 0.9','UnderWeightFactor = 5/6')
+ }
  if($e.id -eq 'LPF_PriorEditAndUnderweight'){
   $marker="obj.UnderWeightFactor) * Phh;`n"
   Assert ($expectedClass.Contains($marker)) 'Missing historical LPF underweighting term.'

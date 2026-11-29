@@ -1,0 +1,9 @@
+{
+  "Filter": "PF",
+  "SourceCommit": "c1c58c059b5c6a5a89d81281ac2a9b782ce9e422",
+  "BaseSeed": 20000,
+  "RequestedRuns": 100,
+  "StopTimeOverride": "86400",
+  "SaveTrialCSVs": false,
+  "SeedPolicy": "Seed plus physical-channel offsets (see pairedRandomSeedOffset); all outlier flags share Seed+3001 across families. Initialization uses Seed+900."
+}

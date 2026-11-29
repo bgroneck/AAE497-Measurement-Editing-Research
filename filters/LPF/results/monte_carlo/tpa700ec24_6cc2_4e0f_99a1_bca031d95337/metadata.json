@@ -1,0 +1,9 @@
+{
+  "Filter": "LPF",
+  "SourceCommit": "",
+  "BaseSeed": 220000,
+  "RequestedRuns": 100,
+  "StopTimeOverride": "86400",
+  "SaveTrialCSVs": false,
+  "SeedPolicy": "Seed plus physical-channel offsets (see pairedRandomSeedOffset); all outlier flags share Seed+3001 across families. Initialization uses Seed+900."
+}

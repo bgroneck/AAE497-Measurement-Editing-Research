@@ -18,7 +18,7 @@ classdef CartesianPosVelLPF_PostEditAndUnderweightSys < matlab.System
         PseudoTimeSteps = 10
 
         % Measurement underweighting factor, 0 < p <= 1.
-        UnderWeightFactor = 0.9
+        UnderWeightFactor = 5/6
         
         % # of steps without outlier rejection, prevents incorrect init.
         OutlierRejectionDelay = 10

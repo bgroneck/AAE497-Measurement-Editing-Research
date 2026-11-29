@@ -16,16 +16,18 @@ All values below are saved block properties. The associated MATLAB System class 
 | PF | Cartesian | C | K | 10 | — | — |
 | EKF | Range/angle | A | A-Q | — | — | — |
 | EKF_PriorMeasEdit | Range/angle | A | A-Q | — | — | 16.266; 10 updates |
-| EKF_Underweight | Range/angle | A | A-Q | — | 0.9 | — |
-| EKF_PriorEditAndUnderweight | Range/angle | A | A-Q | — | 0.9 | 16.266; 10 updates |
+| EKF_Underweight | Range/angle | A | A-Q | - | 5/6 | - |
+| EKF_PriorEditAndUnderweight | Range/angle | A | A-Q | - | 5/6 | 16.266; 10 updates |
 | LPF | Range/angle | A | A-Q | 10 | — | — |
 | LPF_PriorMeasEdit | Range/angle | A | A-Q | 10 | — | 16.266; 10 updates |
 | LPF_PostMeasEdit | Range/angle | A | A-Q | 10 | — | 16.266; 10 updates |
-| LPF_Underweight | Range/angle | A | A-Q | 10 | 0.9 | — |
-| LPF_PriorEditAndUnderweight | Range/angle | A | A-Q | 10 | 0.9 | 16.266; 10 updates |
-| LPF_PostEditAndUnderweight | Range/angle | A | A-Q | 10 | 0.9 | 16.266; 10 updates |
+| LPF_Underweight | Range/angle | A | A-Q | 10 | 5/6 | - |
+| LPF_PriorEditAndUnderweight | Range/angle | A | A-Q | 10 | 5/6 | 16.266; 10 updates |
+| LPF_PostEditAndUnderweight | Range/angle | A | A-Q | 10 | 5/6 | 16.266; 10 updates |
 
 `C = [1000, 1000, 1000, 150, 150, 150]` (m and m/s); `K = [0.5, 0.5, 0.5, 1, 1, 1]`; `A = [1000, 0.00014286, 0.00014286]` (m and radians); `A-Q = [0.5, 0.5, 0.5, 3, 3, 3]`. The common range/angle Q is a **provisional controlled-comparison baseline**, selected from the existing LPF class defaults and EKF prior-edit model; no Q here is established as optimal. Tune after NIS/NEES and estimation-error analysis. The models explicitly override their classes' `MeasNoiseSD`, `ProcNoiseSD`, `TimeStep`, and, when present, `PseudoTimeSteps`, `UnderWeightFactor`, `Chi2Bound`, and `OutlierRejectionDelay` with the matching values. During setup, `MeasurementNoiseCovar`, `ProcessNoiseCovar`, and initial innovation covariance derive from these SD properties; the first valid measurement initializes the state using a separate fixed initial-state SD vector.
+
+The underweighted models now use `UnderWeightFactor = 5/6` in both their class defaults and saved System block parameters. The five-run Monte Carlo batches created earlier on 2026-11-19 used `0.9`; their saved results remain a separate baseline and do not reflect the new factor.
 
 Editing warmup is counted by enabled measurement **opportunities**, not by elapsed seconds: the first observation sets `MeasurementCount=1`, subsequent enabled observations increment it even if editing later rejects one, and the test is `MeasurementCount > 10`. The count is not reset by the pause. With a pulse at 0 and measurements through 600 s, the count is already 11 when the pause begins, so editing is active when observations resume at 11400 s. Post editing applies its decision after the LPF pseudo-time update; prior editing checks the innovation beforehand. This algorithmic distinction remains.
 

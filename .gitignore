@@ -3,3 +3,7 @@ slprj/
 *.asv
 *.autosave
 validation-output/
+
+# Keep raw simulation CSVs locally, outside Git.
+/filters/*/results/csv/
+/filters/*/results/**/run_*/csv/

@@ -19,7 +19,7 @@ classdef CartesianPosVelEKF_UnderweightSys < matlab.System
         TimeStep = 1
 
         % Measurement underweighting factor, 0 < p <= 1.
-        UnderWeightFactor = 0.9
+        UnderWeightFactor = 5/6
 
         % Standard deviations for range, azimuth, and elevation.
         MeasNoiseSD = [1000, 0.00014286, 0.00014286]
