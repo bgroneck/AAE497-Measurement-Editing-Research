@@ -193,8 +193,22 @@ foreach ($oid in $oids) {
 if ($LASTEXITCODE -ne 0) { throw 'Could not set the old GitHub remote for retained-object fetching.' }
 & git -C $OutputBareRepo lfs fetch --all origin
 if ($LASTEXITCODE -ne 0) { throw 'Retained LFS fetch failed. Do not delete the original GitHub repository.' }
-$missing = @(Get-LfsInventory -GitDirectory $OutputBareRepo | Where-Object { $_.Status -eq '-' })
-if ($missing.Count) { throw "$($missing.Count) retained objects are unavailable. Do not delete the GitHub repository." }
+# A bare clone has no checked-out worktree. In a bare clone, ls-files prints '-'
+# even for LFS objects present on disk, so check the actual bytes by SHA-256.
+$missing = 0
+$invalid = 0
+foreach ($oid in $oids) {
+    $relative = Join-Path (Join-Path $oid.Substring(0,2) $oid.Substring(2,2)) $oid
+    $file = Join-Path $cleanLfsRoot $relative
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        $missing++
+        continue
+    }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $oid) { $invalid++ }
+}
+if ($missing -or $invalid) {
+    throw "$missing retained objects are missing; $invalid failed SHA-256 verification. Do not delete the original GitHub repository."
+}
 
 Write-Host "Prepared clean history: $OutputBareRepo"
 Write-Host "Removed orbit and trial CSVs; retained $($oids.Count) independent LFS objects."
