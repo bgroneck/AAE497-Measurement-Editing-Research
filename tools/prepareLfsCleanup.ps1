@@ -1,6 +1,6 @@
 param(
     [string]$OutputBareRepo = 'C:\Users\bradl\Desktop\Courses\AAE497\bayesianFiltering-LFS-clean-prep.git',
-    [string]$ArchiveRepo = 'bgroneck/bayesianFiltering-data',
+    [string]$ArchiveRepo = 'bgroneck/bayesianFiltering-OrbitData',
     [string]$ArchiveTag = 'orbit-archive-v1'
 )
 
