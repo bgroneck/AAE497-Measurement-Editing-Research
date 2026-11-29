@@ -7,3 +7,7 @@ validation-output/
 # Keep raw simulation CSVs locally, outside Git.
 /filters/*/results/csv/
 /filters/*/results/**/run_*/csv/
+
+# Orbit CSVs are archived separately as GitHub Release assets.
+/orbitGeneration/tleFiles/propagatedOrbits/
+/tleFiles/propagatedOrbits/
