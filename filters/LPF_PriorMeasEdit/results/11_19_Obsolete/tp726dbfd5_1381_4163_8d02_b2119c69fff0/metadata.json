@@ -1,7 +1,0 @@
-{
-  "Filter": "LPF_PriorMeasEdit",
-  "SourceCommit": "2266f411bd5e8224aac10b6f804e739b697a227b",
-  "BaseSeed": 10000,
-  "StopTimeOverride": "86400",
-  "SeedPolicy": "KF/PF: sorted noise blocks use Seed+k. EKF/LPF: sorted Gaussian blocks use Seed+k and uniform triggers share the next seed. Initialization uses Seed+900. No cross-model pairing claim."
-}
