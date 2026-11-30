@@ -119,6 +119,16 @@ See [assembly and validation](documentation/AllFilters_assembly_validation.md) f
 
 Review status in **this** directory with `git status --short`; then commit and push from one worktree when ready. Do not independently edit or commit the same branch from the other checkout at the same time. `git worktree list` shows both checkouts; `git remote -v` shows the shared remote. These commands report local Git state and do not check GitHub for newer commits.
 
+## Reproduce report statistics
+
+Run `report = analyzeReportStatistics;` from this checkout to reproduce the
+five-filter 300-trial summaries and the 3,500-pair DPF tests from saved results.
+The function uses fixed seed selections, exact paired divergence tests,
+100,000 trial-level permutations and 20,000 paired bootstrap resamples. It
+saves CSV tables, input hashes, settings and a MAT file without rerunning
+Simulink. See [ReportStatistics.md](documentation/ReportStatistics.md) for
+outputs, assumptions, historical-count fallback and validation commands.
+
 ## Paired comparison settings
 
 The current saved timing, noise, random-input seed roles, filter controls, and validation limits for all twelve models are documented in [PairedFilterExperiment.md](documentation/PairedFilterExperiment.md). Use the same `Seed` or `BaseSeed` for matching trials. Results generated before these saved-model changes are not directly paired with new runs.
