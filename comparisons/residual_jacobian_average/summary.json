@@ -1,0 +1,32 @@
+{
+  "Trials": 100,
+  "Updates": 126100,
+  "GatedUpdates": 125200,
+  "ChangedVsLogged": 156,
+  "ChangedVsInitial": 165,
+  "TrialsWithChanges": 100,
+  "BaselineMismatches": 0,
+  "ElapsedSeconds": 127.4210000000894,
+  "BatchFolder": "C:\\Users\\bradl\\Desktop\\Courses\\AAE497\\Archive\\bayesianFiltering-AllFilters\\filters\\LPF_PostMeasEdit\\results\\monte_carlo\\tpb8602f3e_fc2a_46a2_892e_133d20757b1f",
+  "PseudoTimeSteps": 10,
+  "AveragedPseudoIndices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "Chi2Bound": 16.266,
+  "OutlierRejectionDelay": 10,
+  "MeasNoiseSD": [
+    1000.0,
+    0.00014286,
+    0.00014286
+  ],
+  "Method": "Fixed saved trajectories, reconstructed candidate updates, original prior fallback; no closed-loop rerun"
+}

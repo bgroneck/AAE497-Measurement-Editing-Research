@@ -5,9 +5,7 @@ classdef CartesianPosVelKFSys < matlab.System
     %
     %   [x; y; z; vx; vy; vz]
     %
-    % The filter uses a constant-acceleration state-transition model. A
-    % measurement update is performed on every call unless MeasUpdateBool
-    % is set to false.
+    % Measurement correction is enabled by the observeBool input.
 
     properties
         % Enable or disable the measurement-correction portion of the step.
@@ -22,8 +20,7 @@ classdef CartesianPosVelKFSys < matlab.System
         MeasNoiseSD = [1000, 1000, 1000, 150, 150, 150]
         ProcNoiseSD = [ .5, .5, .5, 1, 1, 1]
 
-        % Initial filter values. Empty covariance properties are derived
-        % from the corresponding standard-deviation vectors during setup.
+        % Initial filter values.
         InitialState = ones(6, 1)
         % InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
         %     1e-2, 1e-2, 1e-2])^2]
@@ -31,12 +28,8 @@ classdef CartesianPosVelKFSys < matlab.System
         % InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
         %     3e-4, 3e-4, 3e-4])^2]
 
-        % Optional covariance overrides. When empty, Q and R are formed as
-        % diag(ProcNoiseSD.^2) and diag(MeasNoiseSD.^2), respectively.
 
 
-        % Optional model overrides. Empty values select the built-in
-        % constant-acceleration process model and identity measurement model.
         % ProcModel = eye(9) + diag(ones(6,1),3) %diag(repmat(val, row, col), offset)
         MeasModel = eye(6)
     end

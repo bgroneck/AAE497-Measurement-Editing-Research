@@ -1,6 +1,10 @@
-# AllFilters
+# Bayesian Filtering — OrbitData
 
-Twelve implemented, self-contained filter variants assembled from local branch history and derived from the imported filters. This directory is a second Git worktree of `bayesianFiltering` on the `AllFilters` branch; it shares the original repository and its `origin` remote. See [Git checkout and publishing](#git-checkout-and-publishing).
+Twelve MATLAB/Simulink filter variants for six-state orbital estimation, with shared simulation, Monte Carlo, plotting, and statistical-analysis workflows. This checkout is the standalone `bayesianFiltering-OrbitData` repository; the local branch is `AllFilters`. See [Git checkout and publishing](#git-checkout-and-publishing).
+
+The `LPF` folder names refer to the linearized discrete parameter-flow (DPF) filters discussed in the report. `PF` is the Cartesian-measurement parameter-flow filter, not a particle filter.
+
+See [Repository maintenance](documentation/RepositoryMaintenance.md) for coding conventions, data-retention guidance, the latest cleanup, and remaining reproducibility improvements.
 
 ## Available filters
 
@@ -19,17 +23,23 @@ Twelve implemented, self-contained filter variants assembled from local branch h
 | LPF_PriorEditAndUnderweight | LPF with prior editing and underweighting | 2266f41 | 60 s |
 | LPF_PostEditAndUnderweight | LPF with post editing and underweighting | Derived from LPF_PostMeasEdit and LPF_Underweight | 60 s |
 
-Full provenance is recorded in filter_registry.json and each filter README. Historical source settings differ; this collection is not a controlled comparison experiment.
+Historical provenance is recorded in `filter_registry.json` and each filter README. Current saved models use standardized comparison settings described in [PairedFilterExperiment.md](documentation/PairedFilterExperiment.md). Historical results may use earlier settings; matching seed numbers alone does not establish that old runs have identical inputs.
 
 ## Layout
 
 Each filters/<ID>/ folder contains its uniquely named MATLAB System object and Simulink model, analysis entry points, a README, and results/csv, results/plots, results/monte_carlo. Shared algorithms for reading/exporting/plotting data live in shared/analysis; dynamics and workflow functions live in shared. Orbit inputs remain in orbitGeneration. Comparisons write to comparisons/ only when requested.
 
-Historical CSVs, plots, simulation caches and results were not copied into the new filter output folders when the worktree was assembled. Empty directories are tracked with `.gitkeep`; running a model creates new outputs. Older PDF/DOCX references in `documentation/` describe earlier designs and layouts; use this README and the [current LPF workflow](documentation/LinearizedParameterFlowWorkflow.md) for commands. Unfinished `TleTxtToCsv` and skeletons are archived in `documentation/templates` and are not added to the MATLAB path.
+The checkout contains saved batch summaries, comparisons, and plots, as well as locally available diagnostic outputs. Empty directories use `.gitkeep`. Older PDF/DOCX references in `documentation/` describe earlier designs and layouts; use this README and the [LPF workflow](documentation/LinearizedParameterFlowWorkflow.md) for commands. Unfinished `TleTxtToCsv` and skeletons are archived in `documentation/templates` and are not added to the MATLAB path.
+
+### Data required by a fresh checkout
+
+The saved models read `orbitGeneration/tleFiles/propagatedOrbits/allOrbits_firstBatchTest.csv` and select `CatalogNumber == 5` (Vanguard 1). Propagated orbit CSVs are excluded from Git and archived separately as release assets; restore the required CSV to that location before running a model. [orbit-archive-manifest.csv](documentation/orbit-archive-manifest.csv) records the archived filenames, sizes, and SHA-256 hashes. The orbit-generation scripts can generate data, but regeneration is not a guarantee of reproducing the archived input exactly.
+
+New raw simulation CSVs in ordinary output and per-trial folders are ignored by Git; some older ordinary CSVs remain tracked. A fresh clone therefore does not necessarily contain every local run. Tracked CSVs use Git LFS: ensure their actual contents have been fetched, rather than leaving LFS pointer files. Summary-only Monte Carlo batches support aggregate analysis, but cannot reconstruct individual trajectories or pseudotime histories.
 
 ## Run from MATLAB R2024b
 
-Open this worktree as your MATLAB current folder, then:
+Open this repository as your MATLAB current folder, with MATLAB R2024b and Simulink available and the required orbit CSV restored, then:
 
 ```matlab
 setupFilteringPaths
@@ -37,7 +47,7 @@ setupFilteringPaths
 % Full run using the model's saved duration and tuning:
 [out, analysis] = runLPF_PriorMeasEdit();
 
-% Temporary short run, keeping ordinary results empty:
+% Short run with a separate output folder:
 [out, analysis] = runLPF_PriorMeasEdit( ...
     StopTime="1201", ResultsFolder=fullfile(pwd,"validation-output","LPF"));
 
@@ -90,17 +100,28 @@ To combine successive batches without copying their large per-trial CSVs, supply
 
 Each logged measurement attempt after initialization is counted once. Any injected outlier channel makes that measurement an outlier. A nonzero logged gain means the measurement was included. **False positive inclusion** is accepting an outlier; **false negative inclusion** is rejecting a nominal measurement. The false positive *rate* divides by attempted outliers, and the false negative *rate* divides by attempted nominal measurements. Their *ratios* divide by all accepted and all rejected measurements, respectively. Denominators of zero yield `NaN`. Means and medians are across the trials included in each statistics section; the `TotalOrPooled` columns contain trial counts, summed decision counts, or rates computed from summed counts. `perRun` includes `Diverged` for each trial. Failed trials remain visible there and are excluded from both statistics sections. Batch paths appear in the displayed table description and the per-run output. The function warns if the two nondivergent seed sets differ; compare matched seeds and model settings before interpreting differences as filter effects.
 
-Monte Carlo options: BaseSeed (default 10000), StopTime, ResultsFolder (the parent for unique batches), MakePlots, SaveTrialCSVs (default false). Seeds advance by 1000 per run. KF/PF noise blocks receive distinct sorted seeds. EKF/LPF Gaussian blocks receive distinct sorted seeds and their uniform outlier triggers share the next seed, matching the previous orbital runner's policy. Initialization uses Seed+900 in interpreted execution. Equal seed numbers alone do not establish matched inputs across different model structures.
+Monte Carlo options: BaseSeed (default 10000), StopTime, ResultsFolder (the parent for unique batches), MakePlots, SaveTrialCSVs (default false). Seeds advance by 1000 per run. `pairedRandomSeedOffset` assigns Gaussian streams by physical channel; all uniform outlier triggers share `Seed+3001`, and initialization uses `Seed+900` in interpreted execution. Cartesian and range/angle sensor streams remain distinct. See [PairedFilterExperiment.md](documentation/PairedFilterExperiment.md) for the offsets and saved settings. Equal seed numbers alone do not establish matched historical inputs.
+
+To add trials using a new seed range, `runAdditionalMonteCarlo` checks existing summaries and metadata for used or reserved seeds:
+
+```matlab
+newBatches = runAdditionalMonteCarlo( ...
+    ["LPF_PriorMeasEdit","LPF_PostMeasEdit"],100,BatchSize=50);
+```
+
+Run this after other Monte Carlo jobs finish. Each call requests additional trials rather than resuming an incomplete request. Its default `ClearSDI=true` clears Simulation Data Inspector data between batches; completed batch files remain saved.
 
 ## Preserved limitations
 
-The seven historical imports preserve their source class bodies except for the class identifier and two changes in LPF_PriorEditAndUnderweight: scaling `Puw` by `1/pseudoTimeDelta` and including it in the covariance decrement. Their model names/class references, initialization paths and output callbacks were adapted. The model measurement periods and pause gates are now standardized to 60 s with a three-hour gap; filter equations and tuning are unchanged. EKF, EKF_Underweight, LPF, LPF_Underweight, and LPF_PostEditAndUnderweight are separately derived implementations.
+The source commits in the registry describe ancestry, not byte-for-byte equivalence to current classes. Subsequent work changed model schedules, random-stream assignments, tuning, and selected filter implementations. EKF, EKF_Underweight, LPF, LPF_Underweight, and LPF_PostEditAndUnderweight are derived variants. Use the current class files and saved model parameters when interpreting a new run; historical assembly documents describe an earlier snapshot.
 
 All twelve models now trigger measurements every 60 s and suppress updates during 600 < t < 11400 s (three hours). Their pause switches use Boolean control (u2 ~= 0). KF and PF gained pause gates on both the measurement and update flag. Historical KF/PF models retain their source measurement generators, including injected outliers despite having no editing.
 
 ## Validation
 
-From PowerShell 7, run `tools/validateStructure.ps1`. This is an **assembly snapshot check**: it compares imported filter classes to historical sources (with documented changes), checks unchanged model archive entries and current measurement schedules, and checks paths, entry points, output folders, and orbit input hashes. It expects empty result folders and will fail after normal runs write results. Use MATLAB's `validateAllFilters` for repeatable post-assembly checks.
+`tools/validateStructure.ps1` is a **historical assembly snapshot check**, not a current clean-checkout acceptance test. It expects historical Git objects, source/model equivalence, empty result folders, and a committed LFS orbit-input pointer. Those assumptions no longer describe this standalone repository with archived orbit inputs and populated results. Use MATLAB's `validateAllFilters` for current file/entry-point checks and optional short simulations.
+
+`tools/alignMeasurementSchedule.ps1` and `tools/configurePairedModels.ps1` modify saved model archives. They are maintenance scripts, not required startup or validation commands.
 
 From MATLAB:
 
@@ -115,9 +136,9 @@ See [assembly and validation](documentation/AllFilters_assembly_validation.md) f
 
 ## Git checkout and publishing
 
-`bayesianFiltering-AllFilters` is **not a separate repository**. Git reports its Git directory as `bayesianFiltering/.git/worktrees/bayesianFiltering-AllFilters`, with common Git storage at `bayesianFiltering/.git`. The configured remote is `origin` at `https://github.com/bgroneck/bayesianFiltering.git`. Both local worktrees currently report the `AllFilters` branch at `2266f41`, which also matches `origin/AllFilters` in the local remote-tracking reference. The assembled files and documentation are local working-tree changes; a matching branch name does not mean they have been committed or pushed.
+This checkout has its own `.git` directory. Its configured `origin` is [bgroneck/bayesianFiltering-OrbitData](https://github.com/bgroneck/bayesianFiltering-OrbitData.git); it no longer shares Git storage with the original `bayesianFiltering` worktree.
 
-Review status in **this** directory with `git status --short`; then commit and push from one worktree when ready. Do not independently edit or commit the same branch from the other checkout at the same time. `git worktree list` shows both checkouts; `git remote -v` shows the shared remote. These commands report local Git state and do not check GitHub for newer commits.
+Review `git status --short`, `git branch --show-current`, and `git remote -v` in this directory before publishing. These commands report local Git state, not whether GitHub has newer commits. Local untracked utilities and results are not included in a clone until explicitly committed or archived; ignored raw data require separate preservation.
 
 ## Reproduce report statistics
 
@@ -132,4 +153,42 @@ outputs, assumptions, historical-count fallback and validation commands.
 ## Paired comparison settings
 
 The current saved timing, noise, random-input seed roles, filter controls, and validation limits for all twelve models are documented in [PairedFilterExperiment.md](documentation/PairedFilterExperiment.md). Use the same `Seed` or `BaseSeed` for matching trials. Results generated before these saved-model changes are not directly paired with new runs.
+
+## Presentation plotting utilities
+
+After `setupFilteringPaths`, the following utilities are available in the current local checkout:
+
+| Command | Behavior |
+| --- | --- |
+| `plotDPFBackupSlides()` | Creates three backup figures from existing ordinary LPF outputs and associated data; requires saved diagnostic CSVs. |
+| `plotFailedInnovationEKF(20000,8)` | Plots the first eight hours of a dedicated EKF prior-gated trial. Runs a full 24-hour simulation if the dedicated CSVs are absent; later calls reuse them. |
+| `plotVanguardTrajectoryECI(24)` | Plots the archived Vanguard 1 inertial trajectory without rerunning a filter. |
+
+Their default output directory is `comparisons/presentation`. The failed-EKF utility keeps its simulation data in a dedicated subfolder and does not overwrite ordinary filter results. These utilities are currently untracked local additions; include them explicitly when preparing a reproducible published checkout.
+
+## Residual covariance with an averaged pseudotime Jacobian
+
+`compareResidualJacobianAveraging(batchFolder)` reconstructs saved
+`LPF_PostMeasEdit` candidate updates and compares the implemented final-state
+Jacobian against the arithmetic mean of the ten Jacobians used during the
+pseudotime recursion. It also evaluates the initial-state Jacobian. Supply a
+batch with complete `run_*/csv` data; summary-only batches are insufficient.
+Rejected candidates are reconstructed from their saved predicted state and
+covariance. Original trajectories, the provisional posterior, the residual,
+the threshold, and the prior-innovation fallback are held fixed. Changed
+decisions are diagnostic counterfactuals, not a new closed-loop simulation.
+
+The NumPy/Pandas equivalent is `tools/compare_residual_jacobian_averaging.py`:
+
+```powershell
+python tools/compare_residual_jacobian_averaging.py <batch-folder> --output comparisons/residual_jacobian_average
+```
+
+Both implementations require exact agreement with logged baseline decisions
+and check reconstructed accepted pseudotime histories. Outputs include
+per-trial counts, individual changed decisions, outcome totals, and saved
+mean Jacobians. See [the completed analysis](comparisons/residual_jacobian_average/report.md)
+for coverage and interpretation. The Python implementation was executed for
+that analysis; the MATLAB implementation could not be executed because local
+MATLAB licensing services were unavailable.
 

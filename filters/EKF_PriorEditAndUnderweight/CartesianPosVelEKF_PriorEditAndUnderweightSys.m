@@ -1,13 +1,12 @@
 classdef CartesianPosVelEKF_PriorEditAndUnderweightSys < matlab.System
-    %CartesianPosVelKalmanFilterSys Linear Cartesian Kalman filter.
+    % Six-state extended Kalman filter with range/angle measurements.
     %
-    % The six-element state and measurement vectors are ordered as
+    % The six-element state vector is ordered as
     %
     %   [x; y; z; vx; vy; vz]
     %
-    % The filter uses a bearing and distances measurement update. A
-    % measurement update is performed on every call unless MeasUpdateBool
-    % is set to false.
+    % Measurements are [range; azimuth; elevation] in metres and radians.
+    % Measurement correction is enabled by the observeBool input.
 
     properties
         % Enable or disable the measurement-correction portion of the step.
@@ -32,8 +31,7 @@ classdef CartesianPosVelEKF_PriorEditAndUnderweightSys < matlab.System
         % Standard deviations for position and velocity.
         ProcNoiseSD = [0.5, 0.5, 0.5, 3, 3, 3]
 
-        % Initial filter values. Empty covariance properties are derived
-        % from the corresponding standard-deviation vectors during setup.
+        % Initial filter values.
         InitialState = ones(6, 1)
         % InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
         %     1e-2, 1e-2, 1e-2])^2]
@@ -41,12 +39,8 @@ classdef CartesianPosVelEKF_PriorEditAndUnderweightSys < matlab.System
         % InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
         %     3e-4, 3e-4, 3e-4])^2]
 
-        % Optional covariance overrides. When empty, Q and R are formed as
-        % diag(ProcNoiseSD.^2) and diag(MeasNoiseSD.^2), respectively.
 
 
-        % Optional model overrides. Empty values select the built-in
-        % constant-acceleration process model and identity measurement model.
         % MeasModel = eye(6)
     end
 
@@ -258,12 +252,20 @@ classdef CartesianPosVelEKF_PriorEditAndUnderweightSys < matlab.System
                     %% No Outliers
                     if (~OutlierBool)
                       
-                        % obj.Gain = (predictedCovar * obj.measJacobian(predictedState)') / ...
-                        %    obj.InnovationCovar;
-
                         H = obj.measJacobian(predictedState);
-                        obj.Gain = (obj.UnderWeightFactor * (predictedCovar * H')) / ...
-                            ((H * predictedCovar * H') + obj.UnderWeightFactor * obj.MeasurementNoiseCovar);
+                        projectedCovar = H * predictedCovar * H';
+                        p = obj.UnderWeightFactor;
+                        % Apply underweighting only when projected state
+                        % uncertainty exceeds the activation threshold.
+                        % Matrix norms use the spectral (2-norm) convention.
+                        if p < 1 && norm(projectedCovar, 2) > ...
+                                (p / (1 - p)) * norm(obj.MeasurementNoiseCovar, 2)
+                            obj.Gain = (p * (predictedCovar * H')) / ...
+                                (projectedCovar + p * obj.MeasurementNoiseCovar);
+                        else
+                            obj.Gain = (predictedCovar * H') / ...
+                                obj.InnovationCovar;
+                        end
     
                         % Correct the state and use the Joseph covariance update to
                         % preserve symmetry and positive semidefiniteness.

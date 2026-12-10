@@ -10,6 +10,7 @@ arguments
 end
 setupFilteringPaths();
 entry = allFiltersEntry(id);
+
 alreadyLoaded = bdIsLoaded(entry.model);
 if alreadyLoaded
     assert(strcmp(get_param(entry.model,'Dirty'),'off'), ...
@@ -20,9 +21,11 @@ else
     load_system(entry.modelFile);
     modelCleanup = onCleanup(@() close_system(entry.model,0));
 end
+
 oldFolder = pwd;
 folderCleanup = onCleanup(@() cd(oldFolder));
 cd(entry.folder);
+
 input = Simulink.SimulationInput(entry.model);
 % Explicit post-simulation export prevents reading an older base-workspace out.
 input = input.setModelParameter('StopFcn','','SaveOutput','on', ...
@@ -30,15 +33,18 @@ input = input.setModelParameter('StopFcn','','SaveOutput','on', ...
 if strlength(options.StopTime) > 0
     input = input.setModelParameter('StopTime',char(options.StopTime));
 end
+
 if isfinite(options.Seed)
     validateattributes(options.Seed,{'double'},{'scalar','integer','nonnegative','<=',2^32-3002});
     originalRng = rng;
     rngCleanup = onCleanup(@() rng(originalRng));
+
     gaussianBlocks = string(find_system(entry.model,'LookUnderMasks','all', ...
         'FollowLinks','on','BlockType','RandomNumber'));
     uniformBlocks = string(find_system(entry.model,'LookUnderMasks','all', ...
         'FollowLinks','on','BlockType','UniformRandomNumber'));
     randomBlocks = sort(unique([gaussianBlocks(:);uniformBlocks(:)]));
+
     for k = 1:numel(randomBlocks)
         block = char(randomBlocks(k));
         offset = pairedRandomSeedOffset(entry.family,get_param(block,'Name'), ...
@@ -49,14 +55,17 @@ if isfinite(options.Seed)
     init = string(get_param(entry.model,'InitFcn')) + newline + ...
         sprintf("rng(%u,'twister');",options.Seed+900);
     input = input.setModelParameter('InitFcn',char(init));
+
     systemBlocks = find_system(entry.model,'BlockType','MATLABSystem');
     for k = 1:numel(systemBlocks)
         input = input.setBlockParameter(systemBlocks{k},'SimulateUsing','Interpreted execution');
     end
 end
+
 output = sim(input);
 assert(strlength(string(output.ErrorMessage))==0, ...
     'AllFilters:SimulationFailed','%s',output.ErrorMessage);
+
 analysis = [];
 if options.SaveOutputs
     analysis = allFiltersSaveOutput(id,output,options.ResultsFolder,options.MakePlots);

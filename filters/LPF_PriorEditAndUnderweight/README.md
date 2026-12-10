@@ -9,4 +9,4 @@ Measurement pulse period: 60 seconds. Pause blocks present: True.
 
 Run after setupFilteringPaths: runLPF_PriorEditAndUnderweight(), runLPF_PriorEditAndUnderweightMonteCarlo(20), analyzeLPF_PriorEditAndUnderweight().
 
-Outputs: `results/csv`, `results/plots`, and `results/monte_carlo`. Monte Carlo uses per-run folders and does not overwrite ordinary single-run CSVs or plots.
+Outputs: `results/csv`, `results/plots`, and `results/monte_carlo`. Monte Carlo keeps batch summaries and metadata. Per-run CSV folders are temporary unless `SaveTrialCSVs=true`; ordinary single-run CSVs and plots are not overwritten.

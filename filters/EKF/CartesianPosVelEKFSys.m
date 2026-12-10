@@ -21,8 +21,7 @@ classdef CartesianPosVelEKFSys < matlab.System
         % Standard deviations for position and velocity.
         ProcNoiseSD = [0.5, 0.5, 0.5, 3, 3, 3]
 
-        % Initial filter values. Empty covariance properties are derived
-        % from the corresponding standard-deviation vectors during setup.
+        % Initial filter values.
         InitialState = ones(6, 1)
         % InitialCovar = [diag([100, 100, 100, 25, 25, 25, ...
         %     1e-2, 1e-2, 1e-2])^2]
@@ -30,12 +29,8 @@ classdef CartesianPosVelEKFSys < matlab.System
         % InitialInnovationCovar = [diag([1000, 1000, 1000, 250, 250, 250, ...
         %     3e-4, 3e-4, 3e-4])^2]
 
-        % Optional covariance overrides. When empty, Q and R are formed as
-        % diag(ProcNoiseSD.^2) and diag(MeasNoiseSD.^2), respectively.
 
 
-        % Optional model overrides. Empty values select the built-in
-        % constant-acceleration process model and identity measurement model.
         % MeasModel = eye(6)
     end
 

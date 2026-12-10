@@ -1,6 +1,6 @@
-# Linearized parameter-flow filters in AllFilters
+# Linearized parameter-flow filters in OrbitData
 
-This page describes the **current AllFilters worktree**. For the full list of variants and setup instructions, see the [repository README](../README.md). Earlier LPF branch names such as `measUnderweightedLPF` and `linearizedParameterFlowRun` are not commands in this worktree.
+This page describes the standalone **bayesianFiltering-OrbitData repository**. For the full list of variants and setup instructions, see the [repository README](../README.md). Earlier LPF branch names such as `measUnderweightedLPF` and `linearizedParameterFlowRun` are not commands in this checkout.
 
 ## Models and measurements
 
@@ -36,9 +36,11 @@ For ten independent 24-hour trials:
 summary = runLPF_PriorMeasEditMonteCarlo(10, StopTime="86400", BaseSeed=10000);
 ```
 
-The runner creates a unique directory within `filters/LPF_PriorMeasEdit/results/monte_carlo`. It contains `summary.csv`, `aggregate.csv`, `metadata.json`, optional `rmse.png`, and `run_0001/csv` through `run_0010/csv` for successful trials. `summary.csv` records `Success`, error messages, and run directories; the loop continues after an individual failure. The returned `summary` table has the same per-run columns. These are independent trials, not automatically paired inputs across different models. Seed numbers advance by 1,000, and assignment to random blocks depends on the model structure.
+The runner creates a unique directory within `filters/LPF_PriorMeasEdit/results/monte_carlo`. It retains `summary.csv`, `aggregate.csv`, `metadata.json`, and optional `rmse.png`. By default, per-trial CSV folders are temporary and are removed after each trial's metrics are saved. Pass `SaveTrialCSVs=true` when generating a batch to retain full trial histories. `summary.csv` records `Success`, error messages, and original run directories; those paths need not still exist. The loop continues after an individual failure, and the returned table has the same per-run columns.
 
-To create plots from one Monte Carlo trial, substitute the actual batch directory name:
+Seed numbers advance by 1,000. `pairedRandomSeedOffset` assigns streams by physical channel, with common outlier-event offsets across families. Use matching seeds and the [paired experiment settings](PairedFilterExperiment.md) for new comparisons; equal seeds alone do not establish identical historical inputs.
+
+To create plots from a trial whose CSVs were retained with `SaveTrialCSVs=true`, substitute the actual batch directory name:
 
 ```matlab
 batch = "<batch-directory-name>";
