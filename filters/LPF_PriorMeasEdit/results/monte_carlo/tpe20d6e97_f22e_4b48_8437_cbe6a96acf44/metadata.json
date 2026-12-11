@@ -1,0 +1,9 @@
+{
+  "Filter": "LPF_PriorMeasEdit",
+  "SourceCommit": "2266f411bd5e8224aac10b6f804e739b697a227b",
+  "BaseSeed": 2.32E+6,
+  "RequestedRuns": 50,
+  "StopTimeOverride": "86400",
+  "SaveTrialCSVs": false,
+  "SeedPolicy": "Seed plus physical-channel offsets (see pairedRandomSeedOffset); all outlier flags share Seed+3001 across families. Initialization uses Seed+900."
+}

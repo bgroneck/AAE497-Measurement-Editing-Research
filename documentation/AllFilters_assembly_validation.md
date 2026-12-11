@@ -1,0 +1,23 @@
+# AllFilters assembly and validation record
+
+This is a record of how the current `bayesianFiltering-AllFilters` worktree was assembled and what was checked. For day-to-day commands, plots, and output locations, use the [root README](../README.md).
+
+## Current layout and source
+
+There are 12 implemented filter folders, each with one model, one System object, three named entry points (`run<ID>`, `analyze<ID>`, `run<ID>MonteCarlo`), and separate `results/csv`, `results/plots`, and `results/monte_carlo` directories. Thus there are 36 per-filter entry points. `filter_registry.json` records the names, family, source revision when imported, pulse period, and pause presence. Seven filter classes came from earlier commits; five variants were derived from these imports. The basic EKF, EKF with underweighting, basic LPF, LPF with underweighting, and LPF with post editing and underweighting are the derived variants.
+
+The seven imported classes preserve source algorithms except that the LPF prior-editing/underweighting class scales `Puw` by the pseudotime step and includes it in the covariance decrement. Models were renamed/relinked to the local classes and output callbacks. All twelve now use a 60-second measurement pulse and a three-hour open pause interval (`600 < t < 11400` s). KF and PF acquired pause switches for the measurement and update flag. Boolean pause-switch criteria were standardized. The source models and derived variants may still differ in noise and tuning; matching pulse periods does not make a paired experiment.
+
+This checkout is a **Git worktree of the existing repository**, not a separate Git repository. Its Git metadata points to `bayesianFiltering/.git/worktrees/bayesianFiltering-AllFilters`, with shared storage at `bayesianFiltering/.git`. Both local worktrees currently identify `AllFilters` at `2266f41`, and the local `origin/AllFilters` tracking reference identifies the same commit. The configured remote is `https://github.com/bgroneck/bayesianFiltering.git`. The AllFilters assembly remains local working-tree work until committed and pushed. Use `git status --short`, `git worktree list`, and `git remote -v` to recheck the state before publishing.
+
+## Checks and limits
+
+- `tools/validateStructure.ps1` was run after the measurement schedule changes and passed for all twelve slots. It compares imported class bodies with historical Git versions (allowing the documented LPF changes), checks unchanged archive entries and current SLX root scheduling/selected wiring, and checks class/model references, output callbacks, entry points, paths, and the orbit input's LFS hash. It also expects result folders to contain no generated output, so it is a one-time **assembly check** that will fail after simulations write CSVs.
+- Standalone MATLAB R2024b Code Analyzer previously checked active MATLAB files without syntax errors; that is not a Simulink compile or runtime test.
+- The assistant's MATLAB batch startup attempts were blocked before model loading by MathWorks services error 5202. This environment has therefore not verified compilation, a full simulation, generated plots, or numerical correctness for all twelve filters. Runs performed in the user's own MATLAB session are separate evidence; check each batch's `summary.csv` for per-trial `Success` and `ErrorMessage`.
+- `validateAllFilters(false)` checks files/entry points and writes `validation-output/<timestamp>/validation.csv`; `validateAllFilters(true)` also performs short simulations with CSV/plot checks in that isolated output folder. Its short stop time is `2*measurementPeriodSeconds+1` (currently 121 s), so it does **not** test the three-hour pause or the measurement resumption after the pause. Long-duration Monte Carlo results are a separate check.
+- Equal `BaseSeed` values are reproducible per model, but the current model-specific random-block assignment does not establish identical physical noise/outlier inputs across different filter designs. `compareAllFilters` reports checks of recorded inputs for ordinary single runs.
+
+## Historical references
+
+`LinearizedParameterFlowWorkflow.md` describes the active LPF workflow. `filter_equation_conversion_notes.pdf`, `filter_review_and_data_guide.pdf`, `AAE497_11_4_Progress.docx`, and `Nine_State_Cartesian_Kalman_Filter_Reference.docx` are retained research/reference documents from earlier designs. They should not be used as current path, function-name, output-location, or validation instructions; compare their equations and assumptions with the relevant current filter class before applying them. `documentation/templates` contains unused code templates and an unfinished TLE helper outside the active MATLAB path.
